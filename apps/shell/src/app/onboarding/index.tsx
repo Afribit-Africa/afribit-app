@@ -1,16 +1,27 @@
 import { Button, Icon, Screen, Stack, Text, color, space } from '@afribit/design';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
+import { useSyncExternalStore } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { strings } from '../../i18n';
+import { resetNotice } from '../../shell/resetNotice';
 import { useShell } from '../../shell/ShellProvider';
 import { StepDots } from '../../shell/StepDots';
 
 export default function Welcome() {
   const { setup } = useShell();
   const t = strings[setup.locale];
+  const resetLocale = useSyncExternalStore(resetNotice.subscribe, resetNotice.current);
+  if (resetLocale) return <Redirect href="/onboarding/reset-done" />;
   const icons = ['apps-outline', 'wifi-outline', 'person-outline'] as const;
   return (
-    <Screen footer={<Button testID="welcome-start" label={t.start} onPress={() => router.push('/onboarding/language')} />}>
+    <Screen
+      footer={(
+        <Stack gap={space.s}>
+          <Button testID="welcome-start" label={t.start} onPress={() => router.push('/onboarding/language')} />
+          <Button testID="welcome-restore" label={t.restoreLink} kind="quiet" onPress={() => router.push('/onboarding/restore')} />
+        </Stack>
+      )}
+    >
       <StepDots step={0} />
       <View style={styles.logoCanvas}>
         <Image source={require('../../../assets/images/afribit-symbol.png')} style={styles.logo} accessibilityLabel="Afribit" />

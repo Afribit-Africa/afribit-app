@@ -1,0 +1,46 @@
+# An unsigned iPhone build for sideloading (AltStore or SideStore re-sign it on the phone).
+# Without an Apple Developer account EAS cannot sign a device build, so this builds with code signing
+# off and packages the app as an .ipa. Sideloaded builds have no entitlements: Fund passkeys,
+# push notifications and NFC need the real, signed build.
+build:
+  name: Unsigned iPhone build for sideloading
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - eas/resolve_build_config
+    - eas/prebuild
+    - run:
+        name: Install pods
+        working_directory: ios
+        command: |
+          set -euo pipefail
+          pwd; ls
+          pod install
+    - run:
+        name: Build the app without signing
+        working_directory: ios
+        command: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -1)
+          SCHEME=${WORKSPACE%.xcworkspace}
+          echo "workspace $WORKSPACE scheme $SCHEME"
+          if ! xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              > xcodebuild.log 2>&1; then
+            grep -E "error:|\*\* BUILD" xcodebuild.log | head -60
+            tail -40 xcodebuild.log
+            exit 1
+          fi
+          grep -E "\*\* BUILD" xcodebuild.log
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry afribit-sideload.ipa Payload
+          ls -la afribit-sideload.ipa
+          shasum -a 256 afribit-sideload.ipa
+    - eas/upload_artifact:
+        name: Upload the .ipa
+        inputs:
+          type: application-archive
+          # Absolute: the upload step does not resolve paths from the project folder.
+          path: /Users/expo/workingdir/build/apps/shell/ios/afribit-sideload.ipa

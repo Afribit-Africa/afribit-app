@@ -41,6 +41,12 @@
       "ios": {
         "simulator": true
       }
+    },
+    "ios-sideload": {
+      "extends": "preview",
+      "environment": "preview",
+      "withoutCredentials": true,
+      "config": "ios-sideload.yml"
     }
   },
   "submit": {

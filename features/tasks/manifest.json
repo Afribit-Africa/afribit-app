@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "tasks",
+  "displayName": {
+    "en": "MicroTasks",
+    "sw": "MicroTasks"
+  },
+  "tagline": {
+    "en": "Do assigned work and get paid into your Afribit Wallet.",
+    "sw": "Fanya kazi ulizopewa na ulipwe kwenye Pochi yako ya Afribit."
+  },
+  "version": "0.1.0",
+  "owner": "afribit-africa",
+  "license": "internal-owned",
+  "classification": "B",
+  "kind": "native",
+  "readiness": "available",
+  "category": "work",
+  "requires": {
+    "network": "none",
+    "account": true
+  },
+  "requestedCapabilities": [
+    "app.openService",
+    "identity.authorizeRequest",
+    "wallet.contactAddress",
+    "media.taskPhoto"
+  ],
+  "networkDomains": [
+    "tasks-api.insats.org"
+  ],
+  "isolation": {
+    "process": "shell",
+    "storageNamespace": "feature.tasks"
+  },
+  "minimumHostContract": "1.0"
+}

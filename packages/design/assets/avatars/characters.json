@@ -1,0 +1,212 @@
+[
+  {
+    "id": "mtindo",
+    "label": {
+      "en": "Trendsetter",
+      "sw": "Mtindo"
+    },
+    "background": "#E8735A",
+    "still": "mtindo.still.webp",
+    "loop": "mtindo.loop.webp"
+  },
+  {
+    "id": "boda",
+    "label": {
+      "en": "Rider",
+      "sw": "Dereva"
+    },
+    "background": "#8EC5E8",
+    "still": "boda.still.webp",
+    "loop": "boda.loop.webp"
+  },
+  {
+    "id": "mama-mboga",
+    "label": {
+      "en": "Market trader",
+      "sw": "Mama mboga"
+    },
+    "background": "#F2CF6B",
+    "still": "mama-mboga.still.webp",
+    "loop": "mama-mboga.loop.webp"
+  },
+  {
+    "id": "coder",
+    "label": {
+      "en": "Coder",
+      "sw": "Mtaalamu wa kodi"
+    },
+    "background": "#B9A5E3",
+    "still": "coder.still.webp",
+    "loop": "coder.loop.webp"
+  },
+  {
+    "id": "dj",
+    "label": {
+      "en": "DJ",
+      "sw": "DJ"
+    },
+    "background": "#E8735A",
+    "still": "dj.still.webp",
+    "loop": "dj.loop.webp"
+  },
+  {
+    "id": "baller",
+    "label": {
+      "en": "Footballer",
+      "sw": "Mchezaji"
+    },
+    "background": "#8FD3B6",
+    "still": "baller.still.webp",
+    "loop": "baller.loop.webp"
+  },
+  {
+    "id": "mzee",
+    "label": {
+      "en": "Elder",
+      "sw": "Mzee"
+    },
+    "background": "#F4B183",
+    "still": "mzee.still.webp",
+    "loop": "mzee.loop.webp"
+  },
+  {
+    "id": "hijabi",
+    "label": {
+      "en": "Creator",
+      "sw": "Mbunifu"
+    },
+    "background": "#A9BF8E",
+    "still": "hijabi.still.webp",
+    "loop": "hijabi.loop.webp"
+  },
+  {
+    "id": "msanii",
+    "label": {
+      "en": "Artist",
+      "sw": "Msanii"
+    },
+    "background": "#F2CF6B",
+    "still": "msanii.still.webp",
+    "loop": "msanii.loop.webp"
+  },
+  {
+    "id": "student",
+    "label": {
+      "en": "Student",
+      "sw": "Mwanafunzi"
+    },
+    "background": "#8EC5E8",
+    "still": "student.still.webp",
+    "loop": "student.loop.webp"
+  },
+  {
+    "id": "mkulima",
+    "label": {
+      "en": "Farmer",
+      "sw": "Mkulima"
+    },
+    "background": "#A9BF8E",
+    "still": "mkulima.still.webp",
+    "loop": "mkulima.loop.webp"
+  },
+  {
+    "id": "kinyozi",
+    "label": {
+      "en": "Barber",
+      "sw": "Kinyozi"
+    },
+    "background": "#B9A5E3",
+    "still": "kinyozi.still.webp",
+    "loop": "kinyozi.loop.webp"
+  },
+  {
+    "id": "fundi",
+    "label": {
+      "en": "Tailor",
+      "sw": "Fundi cherehani"
+    },
+    "background": "#F4B183",
+    "still": "fundi.still.webp",
+    "loop": "fundi.loop.webp"
+  },
+  {
+    "id": "photographer",
+    "label": {
+      "en": "Photographer",
+      "sw": "Mpiga picha"
+    },
+    "background": "#8FD3B6",
+    "still": "photographer.still.webp",
+    "loop": "photographer.loop.webp"
+  },
+  {
+    "id": "skater",
+    "label": {
+      "en": "Skater",
+      "sw": "Mchezaji wa skate"
+    },
+    "background": "#E8735A",
+    "still": "skater.still.webp",
+    "loop": "skater.loop.webp"
+  },
+  {
+    "id": "nurse",
+    "label": {
+      "en": "Nurse",
+      "sw": "Muuguzi"
+    },
+    "background": "#8EC5E8",
+    "still": "nurse.still.webp",
+    "loop": "nurse.loop.webp"
+  },
+  {
+    "id": "runner",
+    "label": {
+      "en": "Runner",
+      "sw": "Mwanariadha"
+    },
+    "background": "#F2CF6B",
+    "still": "runner.still.webp",
+    "loop": "runner.loop.webp"
+  },
+  {
+    "id": "mwanamuziki",
+    "label": {
+      "en": "Musician",
+      "sw": "Mwanamuziki"
+    },
+    "background": "#B9A5E3",
+    "still": "mwanamuziki.still.webp",
+    "loop": "mwanamuziki.loop.webp"
+  },
+  {
+    "id": "gamer",
+    "label": {
+      "en": "Gamer",
+      "sw": "Mchezaji wa michezo"
+    },
+    "background": "#8FD3B6",
+    "still": "gamer.still.webp",
+    "loop": "gamer.loop.webp"
+  },
+  {
+    "id": "moran",
+    "label": {
+      "en": "Trailblazer",
+      "sw": "Shujaa"
+    },
+    "background": "#F4B183",
+    "still": "moran.still.webp",
+    "loop": "moran.loop.webp"
+  },
+  {
+    "id": "biashara",
+    "label": {
+      "en": "Entrepreneur",
+      "sw": "Mfanyabiashara"
+    },
+    "background": "#A9BF8E",
+    "still": "biashara.still.webp",
+    "loop": "biashara.loop.webp"
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "apple"],
+  "android": { "modules": ["africa.afribit.crashrecorder.AfribitCrashRecorderModule"] },
+  "apple": { "modules": ["AfribitCrashRecorderModule"], "appDelegateSubscribers": ["AfribitCrashRecorderAppDelegate"] }
+}

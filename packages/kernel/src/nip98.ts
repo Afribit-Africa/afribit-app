@@ -36,8 +36,12 @@ export interface SignedNip98Event extends Nip98Event {
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
-/** Builds the unsigned NIP-98 event: empty content and the `u`, `method`, `payload` tags. */
-export function nip98Event(request: Nip98Request): Nip98Event {
+/**
+ * Builds the unsigned NIP-98 event: empty content and the `u`, `method`, `payload` tags,
+ * followed by any caller-supplied tags. `extraTags` are part of the event the id is
+ * computed over, so a feature can bind additional proof into the signature (CR-3b).
+ */
+export function nip98Event(request: Nip98Request, extraTags: readonly Nip98Tag[] = []): Nip98Event {
   if (!HEX64.test(request.bodySha256)) throw new Error('bodySha256 must be 64 lowercase hex chars');
   return {
     kind: 27235,
@@ -47,6 +51,7 @@ export function nip98Event(request: Nip98Request): Nip98Event {
       ['u', request.url],
       ['method', request.method],
       ['payload', request.bodySha256],
+      ...extraTags,
     ],
   };
 }
@@ -72,6 +77,24 @@ export function nip98Header(event: SignedNip98Event): string {
  * and its exact origin must be on the allow-list. A lookalike host, another port or an http URL
  * throws, so a feature can never turn an allowed host into a signature for a different one.
  */
+/**
+ * Whether one allow-list entry covers a request. An entry is an exact HTTPS origin, which
+ * covers every path on it, or an origin followed by a path prefix ending in `/`
+ * (`https://host/v1/`), which covers only the paths under it. Anything else covers nothing.
+ */
+function entryAllows(entry: string, request: URL): boolean {
+  let allowed: URL;
+  try {
+    allowed = new URL(entry);
+  } catch {
+    return false;
+  }
+  if (allowed.origin !== request.origin) return false;
+  if (entry === allowed.origin) return true;
+  const prefix = allowed.pathname;
+  return entry === allowed.origin + prefix && prefix.endsWith('/') && request.pathname.startsWith(prefix);
+}
+
 export function assertAllowedRequest(url: string, allowedOrigins: readonly string[]): void {
   let parsed: URL;
   try {
@@ -82,7 +105,7 @@ export function assertAllowedRequest(url: string, allowedOrigins: readonly strin
   if (parsed.protocol !== 'https:') throw new Error('request url must be https');
   if (parsed.username !== '' || parsed.password !== '') throw new Error('request url must not carry user info');
   if (parsed.hash !== '') throw new Error('request url must not carry a fragment');
-  if (!allowedOrigins.includes(parsed.origin)) throw new Error(`request origin ${parsed.origin} is not allowed`);
+  if (!allowedOrigins.some((entry) => entryAllows(entry, parsed))) throw new Error(`request ${parsed.origin}${parsed.pathname} is not allowed`);
 }
 
 function toHex(bytes: Uint8Array): string {

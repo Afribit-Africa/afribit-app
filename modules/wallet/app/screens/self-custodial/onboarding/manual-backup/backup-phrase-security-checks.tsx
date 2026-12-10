@@ -1,25 +1,13 @@
 import React, { useState } from "react"
-import { View } from "react-native"
-
-import { makeStyles, useTheme } from "@rn-vui/themed"
-
-import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
-import { IconHero } from "@app/components/icon-hero"
+import { Button, Screen, Text } from "@afribit/design"
 import { RevealedCheckboxList } from "@app/components/revealed-checkbox-list"
-import { Screen } from "@app/components/screen"
 import { useI18nContext } from "@app/i18n/i18n-react"
-import { testProps } from "@app/utils/testProps"
 
 type Props = {
   onContinue: () => void
 }
-
 export const BackupPhraseSecurityChecks: React.FC<Props> = ({ onContinue }) => {
   const { LL } = useI18nContext()
-  const styles = useStyles()
-  const {
-    theme: { colors },
-  } = useTheme()
 
   const [areAllChecked, setAreAllChecked] = useState(false)
 
@@ -30,46 +18,26 @@ export const BackupPhraseSecurityChecks: React.FC<Props> = ({ onContinue }) => {
   ]
 
   return (
-    <Screen preset="fixed">
-      <View style={styles.container}>
-        <View style={styles.content}>
-          <IconHero
-            icon="eye-slash"
-            iconColor={colors.accent}
-            title={LL.BackupScreen.ManualBackup.Alerts.title()}
-          />
-          <RevealedCheckboxList
-            labels={checkLabels}
-            testIdPrefix="backup-alert-check"
-            onAllCheckedChange={setAreAllChecked}
-          />
-        </View>
-
-        <View style={styles.buttonsContainer}>
-          <GaloyPrimaryButton
-            title={LL.common.continue()}
-            disabled={!areAllChecked}
-            onPress={onContinue}
-            {...testProps("backup-alerts-continue")}
-          />
-        </View>
-      </View>
+    <Screen
+      edges={["bottom"]}
+      footer={
+        <Button
+          label={LL.common.continue()}
+          disabled={!areAllChecked}
+          onPress={onContinue}
+          testID="backup-alerts-continue"
+        />
+      }
+    >
+      <Text variant="welcome" accessibilityRole="header">
+        {LL.BackupScreen.ManualBackup.Alerts.title()}
+      </Text>
+      <RevealedCheckboxList
+        tone="ink"
+        labels={checkLabels}
+        testIdPrefix="backup-alert-check"
+        onAllCheckedChange={setAreAllChecked}
+      />
     </Screen>
   )
 }
-
-const useStyles = makeStyles(() => ({
-  container: {
-    flex: 1,
-    justifyContent: "space-between",
-  },
-  content: {
-    flex: 1,
-  },
-  buttonsContainer: {
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 10,
-  },
-}))

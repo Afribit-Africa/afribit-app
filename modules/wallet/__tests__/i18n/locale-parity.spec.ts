@@ -129,8 +129,10 @@ const KNOWN_UNTRANSLATED_KEYS = new Set([
   "BackupScreen.BundleExport.authDescription",
 ])
 
-const withoutPendingTranslations = (keys: string[]): string[] =>
-  keys.filter((key) => !KNOWN_UNTRANSLATED_KEYS.has(key))
+const withoutPendingTranslations = (keys: string[], localeFile: string): string[] =>
+  keys.filter((key) => !KNOWN_UNTRANSLATED_KEYS.has(key) &&
+    // The Afribit setup flow requires Kiswahili alongside the English source.
+    !(localeFile !== "sw.json" && key.startsWith("WalletSetup.")))
 
 const sourceLeafPaths = new Set(collectLeafPaths(en))
 const sourceLeaves = collectLeaves(en)
@@ -266,7 +268,7 @@ describe("locale parity", () => {
         const { missing, extra } = diffSets(sourceLeafPaths, localeLeafPaths)
         expect({
           // Keys awaiting the translation pass fall back to English at runtime.
-          missing: withoutPendingTranslations(missing),
+          missing: withoutPendingTranslations(missing, localeFile),
           extra,
         }).toEqual({
           missing: [],

@@ -6,7 +6,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FEATURE_ENTRIES } from '../features';
 import { pick, strings } from '../i18n';
+import { AppLock } from './AppLock';
 import { ensureFeatureDataDir } from './featureData';
+import { MEMBER_SIGNING } from './memberOrigins';
 import { useShell } from './ShellProvider';
 import { kvStorage, secureStorage } from './storage';
 
@@ -129,7 +131,9 @@ export function FeatureHost({ id }: { id: string }) {
           void shell.reportCrash(id).then((q) => setCrashState(q ? 'quarantined' : 'crashed'));
         }}
       >
-        <Entry ctx={ctx} />
+        {MEMBER_SIGNING[id] && !shell.setup.protection
+          ? <AppLock required><Entry ctx={ctx} /></AppLock>
+          : <Entry ctx={ctx} />}
       </Boundary>
     );
   }
@@ -144,7 +148,7 @@ export function FeatureHost({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.paper },
-  barSafe: { backgroundColor: color.white, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.divider },
+  barSafe: { backgroundColor: color.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.divider },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.l, minHeight: 52, gap: space.m },
   homeButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 48 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.m },

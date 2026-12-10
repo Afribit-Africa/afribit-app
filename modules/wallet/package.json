@@ -12,6 +12,7 @@
     "check": "npm run typecheck && npm run test"
   },
   "dependencies": {
+    "@afribit/design": "0.1.0",
     "@apollo/client": "3.13.9",
     "@bitcoinerlab/secp256k1": "1.1.1",
     "@blinkbitcoin/blink-client": "1.1.1",

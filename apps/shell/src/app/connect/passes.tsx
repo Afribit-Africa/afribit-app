@@ -39,6 +39,7 @@ import {
 } from '../../shell/meshPasses';
 import { loadMeshCredentials, type MeshCredentials } from '../../shell/meshCredentials';
 import { refreshPassReminders } from '../../shell/passReminders';
+import { MeshJoinCard } from '../../shell/MeshJoinCard';
 import { useShell } from '../../shell/ShellProvider';
 
 /** Active passes are re-checked at most this often, and only while this screen is in front. */
@@ -186,11 +187,7 @@ export default function Passes() {
       <Screen>
         {back}
         <Text variant="screen">{t.passesTitle}</Text>
-        <Card>
-          <View style={styles.stateIcon}><Icon name="wifi-outline" size={26} tint={color.muted} /></View>
-          <Text variant="section">{phase.kind === 'no-credentials' ? t.passesNotJoined : t.passesUnauthorized}</Text>
-          {phase.kind === 'no-credentials' ? <Text variant="supporting" tone="muted">{t.passesNotJoinedBody}</Text> : null}
-        </Card>
+        <MeshJoinCard unauthorized={phase.kind === 'unauthorized'} onJoined={() => void load('initial')} />
       </Screen>
     );
   }

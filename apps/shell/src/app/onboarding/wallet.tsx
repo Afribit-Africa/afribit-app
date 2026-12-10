@@ -4,34 +4,33 @@ import { StyleSheet, View } from 'react-native';
 import { strings } from '../../i18n';
 import { useShell } from '../../shell/ShellProvider';
 import { StepDots } from '../../shell/StepDots';
+import { useFinishSetup } from '../../shell/useFinishSetup';
 
 /**
- * SH-10 (S-13): one optional, skippable step. The Wallet is built into Afribit (S-17), so this
- * step opens it after setup; when the Wallet is unavailable the step is skipped. Nothing is
- * created here.
+ * SH-10 (S-13): one optional, skippable step. The Wallet is built into Afribit (S-17), so "Set
+ * up" ends setup and opens it straight away to create the wallet there (#150): the Wallet asks
+ * for its own PIN and the backup. "Skip" goes to the "You're all set" screen. When the Wallet is
+ * unavailable the step is skipped.
  */
 export default function WalletStep() {
   const shell = useShell();
   const t = strings[shell.setup.locale];
+  const { finishing, finish } = useFinishSetup();
   const a = shell.availabilityOf('wallet');
   if (a.status === 'unavailable') {
     return <Redirect href="/onboarding/done" />;
   }
 
-  const setUp = () => {
-    router.push({ pathname: '/onboarding/done', params: { next: 'wallet' } });
-  };
-
   return (
     <Screen
       footer={
         <>
-          <Button testID="wallet-setup" label={t.walletSetUp} icon="wallet-outline" onPress={setUp} />
-          <Button testID="wallet-later" label={t.skip} kind="quiet" onPress={() => router.push('/onboarding/done')} />
+          <Button testID="wallet-setup" label={t.walletSetUp} icon="wallet-outline" busy={finishing} onPress={() => void finish({ openWallet: true })} />
+          <Button testID="wallet-later" label={t.skip} kind="quiet" disabled={finishing} onPress={() => router.push('/onboarding/done')} />
         </>
       }
     >
-      <StepDots step={6} />
+      <StepDots step={7} />
       <View style={styles.hero}>
         <Icon name="wallet-outline" size={40} tint={color.ink} />
       </View>

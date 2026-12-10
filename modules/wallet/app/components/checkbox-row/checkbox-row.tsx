@@ -2,6 +2,7 @@ import React from "react"
 import { Pressable, View } from "react-native"
 
 import { makeStyles, Text, useTheme } from "@rn-vui/themed"
+import { color, touchTarget } from "@afribit/design"
 import { fonts } from "@app/rne-theme/fonts"
 
 import { GaloyIcon } from "../atomic/galoy-icon"
@@ -13,6 +14,7 @@ type CheckboxRowProps = {
   centered?: boolean
   disabled?: boolean
   testID?: string
+  tone?: "ink"
 }
 
 export const CheckboxRow: React.FC<CheckboxRowProps> = ({
@@ -22,6 +24,7 @@ export const CheckboxRow: React.FC<CheckboxRowProps> = ({
   centered,
   disabled,
   testID,
+  tone,
 }) => {
   const styles = useStyles()
   const {
@@ -31,14 +34,14 @@ export const CheckboxRow: React.FC<CheckboxRowProps> = ({
   return (
     <Pressable
       disabled={disabled}
-      style={[styles.container, centered && styles.centered, disabled && styles.disabled]}
+      style={[styles.container, tone === "ink" && styles.inkTarget, centered && styles.centered, disabled && styles.disabled]}
       onPress={onPress}
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: isChecked }}
+      accessibilityState={{ checked: isChecked, disabled }}
       testID={testID}
     >
-      <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
-        {isChecked && <GaloyIcon name="check" size={14} color={colors.textOnAccent} />}
+      <View style={[styles.checkbox, isChecked && (tone === "ink" ? styles.inkChecked : styles.checkboxChecked)]}>
+        {isChecked && <GaloyIcon name="check" size={14} color={tone === "ink" ? color.white : colors.textOnAccent} />}
       </View>
       <Text style={[styles.label, centered && styles.labelCentered]}>{label}</Text>
     </Pressable>
@@ -64,6 +67,8 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: colors.accent,
     borderColor: colors.accent,
   },
+  inkTarget: { minHeight: touchTarget },
+  inkChecked: { backgroundColor: color.ink, borderColor: color.ink },
   label: {
     flex: 1,
     color: colors.textOnBackground,

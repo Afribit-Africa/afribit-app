@@ -9,10 +9,15 @@ export const CAPABILITIES = [
   'wallet.preparePayment',
   'wallet.payContact',
   'wallet.createRequest',
+  'wallet.contactAddress',
   'mesh.passes.read',
   'mesh.open',
   'profile.read',
   'notify.local',
+  'identity.authorizeRequest',
+  'media.taskPhoto',
+  'fund.passkey',
+  'fund.openWebsite',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -47,5 +52,11 @@ export const INTENT_ROUTES: Readonly<Record<CapabilityIntent['kind'], { capabili
   'wallet.createRequest': { capability: 'wallet.createRequest', destination: 'wallet' },
   'shell.openMesh': { capability: 'mesh.open', destination: 'shell' },
   'profile.read': { capability: 'profile.read', destination: 'shell' },
+  // The shell answers from the address the Wallet last reported; the Wallet need not be open.
+  'wallet.contactAddress': { capability: 'wallet.contactAddress', destination: 'shell' },
   'notify.local': { capability: 'notify.local', destination: 'shell' },
+  'identity.authorizeRequest': { capability: 'identity.authorizeRequest', destination: 'shell' },
+  'media.taskPhoto': { capability: 'media.taskPhoto', destination: 'shell' },
+  'fund.passkey': { capability: 'fund.passkey', destination: 'shell' },
+  'fund.openWebsite': { capability: 'fund.openWebsite', destination: 'shell' },
 };

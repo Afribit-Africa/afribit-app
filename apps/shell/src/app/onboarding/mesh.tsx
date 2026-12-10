@@ -13,9 +13,9 @@ export default function Mesh() {
 
   return (
     <Screen footer={<Button testID="mesh-continue" label={t.continue} onPress={() => router.push('/onboarding/notifications')} />}>
-      <StepDots step={3} />
+      <StepDots step={4} />
       <View style={styles.hero}>
-        <Icon name="git-network-outline" size={40} tint={color.forest} />
+        <Icon name="git-network-outline" size={40} tint={color.accent} />
       </View>
       <Text variant="screen">{t.meshTitle}</Text>
       <Text variant="body" tone="muted">{t.meshBody}</Text>
@@ -38,13 +38,15 @@ export default function Mesh() {
             <Text variant="supporting" tone="muted">{connectivityLabel(connectivity.state, setup.locale)}</Text>
           </>
         )}
-        <Button testID="mesh-recheck" label={t.checkAgain} kind="secondary" busy={probing} onPress={() => void refreshConnectivity()} />
+        {onMesh || checking ? null : (
+          <Button testID="mesh-recheck" label={t.checkAgain} kind="secondary" busy={probing} onPress={() => void refreshConnectivity()} />
+        )}
       </Card>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: { width: 72, height: 72, borderRadius: 20, backgroundColor: color.forestTint, alignItems: 'center', justifyContent: 'center', marginTop: space.l },
+  hero: { width: 72, height: 72, borderRadius: 20, backgroundColor: color.accentTint, alignItems: 'center', justifyContent: 'center', marginTop: space.l },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m },
 });

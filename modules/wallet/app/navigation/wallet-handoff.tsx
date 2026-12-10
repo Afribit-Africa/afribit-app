@@ -8,6 +8,9 @@ import type { HandoffAmount } from "./handoff-prefill"
  * asks for its own PIN (S-12); a hand-off only chooses the first screen.
  */
 export type WalletHandoff =
+  /** Create a self-custodial wallet in one step when there is none yet (#150). With a
+   *  wallet already on the phone it only opens the Wallet. */
+  | { readonly kind: "create" }
   | {
       readonly kind: "receive"
       /** Where the request starts (a Chat payment request); the user can change it. */
@@ -36,7 +39,9 @@ export const useWalletHandoff = (): WalletHandoffSource | null =>
   useContext(WalletHandoffContext)
 
 /** The Wallet link a hand-off stands for, on the Wallet's own prefix. */
-export const handoffUrl = (handoff: WalletHandoff): string =>
+export const handoffUrl = (
+  handoff: Exclude<WalletHandoff, { readonly kind: "create" }>,
+): string =>
   handoff.kind === "receive"
     ? "afribitwallet://receive"
     : `afribitwallet://${encodeURIComponent(handoff.destination)}`

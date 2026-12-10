@@ -9,8 +9,8 @@ import {
 
 describe('chat origins', () => {
   it('pins the exact mesh endpoints', () => {
-    expect(CHAT_GATE_ORIGIN).toBe('https://chat-gate.mesh.afribit.africa');
-    expect(CHAT_MATRIX_ORIGIN).toBe('https://chat.mesh.afribit.africa');
+    expect(CHAT_GATE_ORIGIN).toBe('https://mesh-core.afribit.africa');
+    expect(CHAT_MATRIX_ORIGIN).toBe('https://mesh-core.afribit.africa');
     expect(CHAT_MATRIX_SERVER_NAME).toBe('chat.mesh.afribit.africa');
   });
 });

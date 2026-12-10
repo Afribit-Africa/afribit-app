@@ -1,4 +1,4 @@
-import { Card, Divider, Icon, ListRow, Screen, StatusPill, Text, color, radius, space, touchTarget, type IconName, type as typo } from '@afribit/design';
+import { AppIcon, Card, Divider, Icon, ListRow, Screen, StatusPill, Text, color, radius, space, touchTarget, type as typo } from '@afribit/design';
 import type { Category } from '@afribit/kernel';
 import { router } from 'expo-router';
 import { Fragment, useState } from 'react';
@@ -87,7 +87,7 @@ export default function Apps() {
                   {i > 0 ? <Divider /> : null}
                   <ListRow
                     testID={`apps-${id}`}
-                    icon={(FEATURE_LOOK[id]?.icon ?? 'apps') as IconName}
+                    leading={<AppIcon id={FEATURE_LOOK[id]?.icon ?? id} />}
                     title={pick(f.manifest.displayName, shell.setup.locale)}
                     detail={tagline ? `${tagline} · ${need}` : need}
                     trailing={status ? <StatusPill label={status.label} tone={status.tone} /> : undefined}
@@ -109,5 +109,5 @@ const styles = StyleSheet.create({
   input: { ...typo.body, minHeight: touchTarget, borderWidth: 1, borderColor: color.inputBoundary, borderRadius: radius.control, paddingHorizontal: space.l, paddingRight: touchTarget, backgroundColor: color.white, color: color.ink },
   clear: { position: 'absolute', right: 0, width: touchTarget, height: touchTarget, alignItems: 'center', justifyContent: 'center' },
   chip: { minHeight: touchTarget, justifyContent: 'center', paddingHorizontal: space.l, borderRadius: radius.pill, borderWidth: 1, borderColor: color.divider, backgroundColor: color.paper },
-  chipOn: { borderColor: color.forest, backgroundColor: color.forestTint },
+  chipOn: { borderColor: color.accent, backgroundColor: color.accentTint },
 });

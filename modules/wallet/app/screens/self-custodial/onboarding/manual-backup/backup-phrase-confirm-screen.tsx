@@ -1,14 +1,11 @@
 import React, { useCallback, useEffect, useRef } from "react"
-import { TextInput, View } from "react-native"
+import { StyleSheet, TextInput, View } from "react-native"
 import { MAX_FONT_SIZE_MULTIPLIER } from "@app/rne-theme/text-scaling"
 
-import { makeStyles, Text, useTheme } from "@rn-vui/themed"
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native"
 import { NativeStackNavigationProp } from "@react-navigation/native-stack"
+import { Button, Icon, Text, color, radius, sidePadding, space, touchTarget, type } from "@afribit/design"
 
-import { radius } from "@app/rne-theme/radius"
-import { GaloyIcon } from "@app/components/atomic/galoy-icon"
-import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
 import { Screen } from "@app/components/screen"
 import { ScreenSecurityGate } from "@app/components/screen-security-gate"
 import { SuggestionBar } from "@app/components/suggestion-bar"
@@ -18,8 +15,6 @@ import { useMigrationCheckpoint } from "@app/screens/account-migration/hooks"
 import { logSelfCustodialBackupCompleted } from "@app/self-custodial/analytics"
 import { BackupMethod } from "@app/self-custodial/providers/backup-state"
 import { reportError } from "@app/utils/error-logging"
-import { testProps } from "@app/utils/testProps"
-import { fonts } from "@app/rne-theme/fonts"
 
 import { useBackupConfirm, useCompleteBackup } from "../hooks"
 import { type Challenge, isValidChallenges } from "../utils"
@@ -44,10 +39,6 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
   onComplete,
 }) => {
   const { LL } = useI18nContext()
-  const styles = useStyles()
-  const {
-    theme: { colors },
-  } = useTheme()
 
   const {
     inputs,
@@ -76,10 +67,10 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
   }, [focusRequest, clearFocusRequest])
 
   return (
-    <Screen preset="fixed" keyboardShouldPersistTaps="handled">
+    <Screen preset="scroll" backgroundColor={color.paper} keyboardShouldPersistTaps="handled">
       <View style={styles.container}>
         <View style={styles.content}>
-          <Text style={styles.subtitle}>
+          <Text>
             {LL.BackupScreen.ManualBackup.Confirm.subtitle()}
           </Text>
 
@@ -100,6 +91,8 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
                      *  the input's content, or the first keystroke reflows the field
                      *  under the user's finger. */}
                     <Text
+                      variant="supporting"
+                      tone="muted"
                       style={[
                         styles.wordNumber,
                         inputs[i].trim().length === 0 && styles.wordNumberHidden,
@@ -114,7 +107,8 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
                       }}
                       style={styles.input}
                       placeholder={`${LL.BackupScreen.ManualBackup.Confirm.enterWord()} ${challenge.index + 1}`}
-                      placeholderTextColor={colors.textMuted}
+                      placeholderTextColor={color.muted}
+                      accessibilityLabel={`${LL.BackupScreen.ManualBackup.Confirm.enterWord()} ${challenge.index + 1}`}
                       value={inputs[i]}
                       onChangeText={(text) => {
                         updateInput(i, text)
@@ -124,9 +118,8 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="visible-password"
-                      {...testProps(`confirm-word-${challenge.index}`)}
+                      testID={`confirm-word-${challenge.index}`}
                     />
-                    <GaloyIcon name="pencil" size={16} color={colors.accent} />
                   </View>
                 </View>
               )
@@ -136,8 +129,8 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
           <View style={styles.errorContainer}>
             {anyWrong && (
               <>
-                <GaloyIcon name="warning" size={14} color={colors.error} />
-                <Text style={styles.errorText}>
+                <Icon name="alert-circle-outline" size={space.l} tint={color.error} />
+                <Text variant="supporting" tone="error" accessibilityLiveRegion="polite" style={styles.errorText}>
                   {LL.BackupScreen.ManualBackup.Confirm.incorrectWord()}
                 </Text>
               </>
@@ -153,15 +146,15 @@ const BackupPhraseConfirmContent: React.FC<BackupPhraseConfirmContentProps> = ({
         )}
 
         <View style={styles.buttonsContainer}>
-          <GaloyPrimaryButton
-            title={
+          <Button
+            label={
               allFilled
                 ? LL.BackupScreen.ManualBackup.Confirm.confirm()
                 : LL.BackupScreen.ManualBackup.Confirm.enterWords()
             }
             disabled={isConfirmDisabled}
             onPress={onComplete}
-            {...testProps("backup-confirm-button")}
+            testID="backup-confirm-button"
           />
         </View>
       </View>
@@ -243,72 +236,57 @@ export const BackupPhraseConfirmScreen: React.FC = () => {
   return <GatedConfirm challenges={challenges} successMessage={params?.successMessage} />
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: "space-between",
+    padding: sidePadding,
+    gap: space.l,
   },
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 23,
-  },
-  subtitle: {
-    fontSize: 16,
-    lineHeight: 22,
+    gap: space.l,
   },
   inputList: {
-    gap: 10,
+    gap: space.s,
   },
   inputContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surfaceInteractive,
-    borderRadius: radius.default,
-    borderWidth: 1,
-    borderColor: colors.transparent,
-    minHeight: 50,
-    paddingHorizontal: 14,
-    gap: 12,
+    backgroundColor: color.white,
+    borderRadius: radius.control,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.inputBoundary,
+    minHeight: touchTarget,
+    paddingHorizontal: space.m,
+    gap: space.m,
   },
   /** Same typeface and no lineHeight override on number and input, so both center on
    *  one baseline (see MnemonicWordInput). */
   wordNumber: {
-    width: 24,
-    fontSize: 14,
-    color: colors.textMuted,
+    width: space.xxl,
   },
   wordNumberHidden: {
     opacity: 0,
   },
   inputCorrect: {
-    borderColor: colors.success,
+    borderColor: color.ink,
   },
   inputError: {
-    borderColor: colors.error,
+    borderColor: color.error,
   },
   input: {
     flex: 1,
-    fontSize: 14,
-    color: colors.textOnBackground,
-    fontFamily: fonts.regular,
+    color: color.ink,
+    fontFamily: type.supporting.fontFamily,
+    fontSize: type.supporting.fontSize,
   },
   errorContainer: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 20,
+    gap: space.s,
   },
   errorText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.error,
+    flex: 1,
   },
-  buttonsContainer: {
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 10,
-  },
-}))
+  buttonsContainer: { paddingTop: space.s },
+})

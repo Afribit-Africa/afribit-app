@@ -197,6 +197,49 @@ describe('broker profile.read', () => {
   });
 });
 
+describe('broker wallet.contactAddress (#148)', () => {
+  function addressSetup(outcome: CapabilityOutcome) {
+    const registry = createRegistry([
+      manifest({ requestedCapabilities: ['app.openService', 'wallet.contactAddress'] }),
+      manifest({ id: 'ai', requestedCapabilities: ['app.openService', 'wallet.contactAddress'] }),
+    ], policy);
+    const shell = vi.fn(async () => outcome);
+    let n = 0;
+    const broker = createBroker({ registry, handlers: { shell }, isAvailable: () => true, newRequestId: () => `r${++n}`, now: () => 0 });
+    return { broker, shell };
+  }
+
+  it("gives Chat the user's own reusable receive address, rebuilt from the one allowed field", async () => {
+    const { broker, shell } = addressSetup({ requestId: 'x', status: 'address', address: 'amina@pay.afribit.africa', seed: 'leak' } as CapabilityOutcome);
+    expect(await broker.clientFor('chat').request({ kind: 'wallet.contactAddress' }))
+      .toEqual({ requestId: 'r1', status: 'address', address: 'amina@pay.afribit.africa' });
+    expect(shell).toHaveBeenCalledWith({ kind: 'wallet.contactAddress' }, { requestId: 'r1', caller: 'chat' });
+  });
+
+  it('fails rather than pass an invoice, an on-chain address or junk as an address', async () => {
+    for (const address of ['lnbc1qqqqqqqqqqqqqqqqqqqqqqqqqq', 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', 'settings', 42]) {
+      const { broker } = addressSetup({ requestId: 'x', status: 'address', address } as CapabilityOutcome);
+      expect(await broker.clientFor('chat').request({ kind: 'wallet.contactAddress' })).toMatchObject({ status: 'failed', code: 'bad-address' });
+    }
+  });
+
+  it('passes on unavailable when the Wallet has no address yet', async () => {
+    const { broker } = addressSetup({ requestId: 'x', status: 'unavailable', reason: 'no-address' });
+    expect(await broker.clientFor('chat').request({ kind: 'wallet.contactAddress' })).toEqual({ requestId: 'r1', status: 'unavailable', reason: 'no-address' });
+  });
+
+  it('denies a feature the release policy does not grant it to, whatever its manifest asks', async () => {
+    const { broker, shell } = addressSetup({ requestId: 'x', status: 'address', address: 'amina@pay.afribit.africa' });
+    expect(await broker.clientFor('ai').request({ kind: 'wallet.contactAddress' })).toMatchObject({ status: 'denied', reason: 'capability-not-granted' });
+    expect(shell).not.toHaveBeenCalled();
+  });
+
+  it('accepts exactly { kind: wallet.contactAddress }', () => {
+    expect(parseIntent({ kind: 'wallet.contactAddress' })).toEqual({ kind: 'wallet.contactAddress' });
+    expect(parseIntent({ kind: 'wallet.contactAddress', userId: '@b:x' })).toBeNull();
+  });
+});
+
 describe('parseIntent', () => {
   it('accepts exactly { kind: profile.read }', () => {
     expect(parseIntent({ kind: 'profile.read' })).toEqual({ kind: 'profile.read' });
@@ -382,5 +425,32 @@ describe('broker payment prompts', () => {
       expect(await ai.request(payContact)).toMatchObject({ status: 'denied', reason: 'capability-not-granted' });
     }
     expect(wallet).not.toHaveBeenCalled();
+  });
+});
+
+describe('broker completed data', () => {
+  function dataSetup(outcome: CapabilityOutcome) {
+    const chat = policy.chat!;
+    const signing = { ...policy, chat: { ...chat, allowedCapabilities: [...chat.allowedCapabilities, 'identity.authorizeRequest' as const] } };
+    const registry = createRegistry([
+      manifest({ requestedCapabilities: ['app.openService', 'wallet.createRequest', 'identity.authorizeRequest'] }),
+    ], signing);
+    const shell = vi.fn(async () => outcome);
+    const broker = createBroker({ registry, handlers: { shell, wallet: shell }, isAvailable: () => true, newRequestId: () => 'r1', now: () => 0 });
+    return broker.clientFor('chat');
+  }
+  const signIn = { kind: 'identity.authorizeRequest', url: 'https://example.invalid/session', method: 'POST', body: '{}' } as const;
+
+  it('passes the data kind the intent expects', async () => {
+    const data = { kind: 'identity.authorization', authorization: 'Nostr x' } as const;
+    expect(await dataSetup({ requestId: 'x', status: 'completed', data }).request(signIn)).toEqual({ requestId: 'r1', status: 'completed', data });
+  });
+
+  it('refuses data an intent does not expect', async () => {
+    const leak = { requestId: 'x', status: 'completed', data: { kind: 'identity.authorization', authorization: 'Nostr x' } } as const;
+    expect(await dataSetup(leak).request({ kind: 'wallet.createRequest', amount: { currency: 'KES', value: 100 } }))
+      .toMatchObject({ status: 'failed', code: 'bad-data' });
+    const photo = { requestId: 'x', status: 'completed', data: { kind: 'media.photoData', base64: 'x' } } as const;
+    expect(await dataSetup(photo).request(signIn)).toMatchObject({ status: 'failed', code: 'bad-data' });
   });
 });

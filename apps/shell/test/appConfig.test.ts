@@ -20,21 +20,39 @@ async function loadConfig(env: Record<string, string | undefined>): Promise<Expo
   return (await import('../app.config')).default;
 }
 
-function fontPlugin(config: ExpoConfig): string[] {
+type FontProps = { fonts?: string[]; android?: { fonts?: string[] }; ios?: { fonts?: string[] } };
+
+function fontProps(config: ExpoConfig): FontProps {
   const entry = config.plugins?.find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-font');
-  return ((entry as [string, { fonts: string[] }] | undefined)?.[1].fonts) ?? [];
+  return (entry as [string, FontProps] | undefined)?.[1] ?? {};
+}
+
+/** The fonts expo-font links on one platform: the shared list plus that platform's own. */
+function fontsFor(config: ExpoConfig, platform: 'android' | 'ios'): string[] {
+  const props = fontProps(config);
+  return [...(props.fonts ?? []), ...(props[platform]?.fonts ?? [])];
 }
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe('app config: built-in Wallet (W1-2c)', () => {
-  it('bundles every wallet font, and every bundled font exists', async () => {
-    const fonts = fontPlugin(await loadConfig({}));
-    for (const file of fonts) expect(existsSync(join(SHELL, file)), file).toBe(true);
-
+  it('bundles every wallet font on both platforms, and every bundled font exists', async () => {
+    const config = await loadConfig({});
     const shipped = readdirSync(WALLET_FONTS).filter((name) => name.endsWith('.ttf'));
-    const listed = fonts.map((file) => file.split('/').pop());
-    for (const name of shipped) expect(listed).toContain(name);
+    for (const platform of ['android', 'ios'] as const) {
+      const fonts = fontsFor(config, platform);
+      for (const file of fonts) expect(existsSync(join(SHELL, file)), file).toBe(true);
+      const listed = fonts.map((file) => file.split('/').pop());
+      for (const name of shipped) expect(listed, platform).toContain(name);
+    }
+  });
+
+  it('links the icon fonts on Android only; on iPhone the RNVectorIcons pod already copies them', async () => {
+    const config = await loadConfig({});
+    const names = (platform: 'android' | 'ios') => fontsFor(config, platform).map((file) => file.split('/').pop());
+    expect(names('android')).toEqual(expect.arrayContaining(['Ionicons.ttf', 'MaterialIcons.ttf']));
+    expect(names('ios')).not.toContain('Ionicons.ttf');
+    expect(names('ios')).not.toContain('MaterialIcons.ttf');
   });
 
   it('passes only the allow-listed wallet settings that are set', async () => {
@@ -112,5 +130,40 @@ describe('app config: Android permissions', () => {
     for (const blocked of ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_MEDIA_VIDEO', 'android.permission.RECORD_AUDIO']) {
       expect(android?.blockedPermissions).toContain(blocked);
     }
+  });
+});
+
+describe('app config: iPhone local network', () => {
+  it('explains the Local Network prompt, which the Mesh beacon check needs on iPhone', async () => {
+    const { ios } = await loadConfig({});
+    expect(ios?.infoPlist?.NSLocalNetworkUsageDescription).toMatch(/Mesh/);
+  });
+});
+
+describe('app config: production release signing (Fund passkeys)', () => {
+  const hasSigning = (config: ExpoConfig) => config.plugins?.includes('./plugins/withReleaseSigning') ?? false;
+
+  it('signs production builds with the Afribit OS key, and leaves preview and development alone', async () => {
+    expect(hasSigning(await loadConfig({ APP_VARIANT: 'production' }))).toBe(true);
+    expect(hasSigning(await loadConfig({ APP_VARIANT: 'preview' }))).toBe(false);
+    expect(hasSigning(await loadConfig({}))).toBe(false);
+  });
+
+  it('adds the signing block to the app Gradle file once, and refuses a release build without the key', async () => {
+    const plugin = (await import('../plugins/withReleaseSigning')) as unknown as {
+      default: (config: object) => { mods: { android: { appBuildGradle: (mod: object) => Promise<{ modResults: { contents: string } }> } } };
+      MARKER: string;
+    };
+    const withSigning = plugin.default;
+    const config = withSigning({ name: 'test', slug: 'test' });
+    const run = (contents: string) =>
+      config.mods.android.appBuildGradle({ modResults: { language: 'groovy', contents }, modRequest: {} });
+    const once = (await run('android {}\n')).modResults.contents;
+    const twice = (await run(once)).modResults.contents;
+    expect(once.split(plugin.MARKER)).toHaveLength(2);
+    expect(twice).toBe(once);
+    expect(once).toContain("System.getenv('AFRIBIT_OS_SIGNING_PROPERTIES')");
+    expect(once).toContain('throw new GradleException');
+    expect(once).toContain("System.getenv('EAS_BUILD')");
   });
 });

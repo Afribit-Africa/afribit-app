@@ -90,9 +90,9 @@ describe("color token aliases", () => {
 // The alias tests above only check names against each other, so pin the values.
 describe("field fill values", () => {
   it("uses the ruled field fills in light mode", () => {
-    expect(light.surfaceInteractive).toBe("#EDF0ED")
-    expect(light.surfacePressed).toBe("#DFE3DF")
-    expect(light.surfaceStatic).toBe("#F7F8F7")
+    expect(light.surfaceInteractive).toBe("#FEDBC2")
+    expect(light.surfacePressed).toBe("#F6C6A7")
+    expect(light.surfaceStatic).toBe("#F5E5D6")
   })
 
   it("uses the ruled field fills in dark mode", () => {
@@ -126,9 +126,9 @@ describe("field fill values", () => {
   })
 
   it("keeps the legacy grey5, grey6 and grey7 aliases on the ruled values", () => {
-    expect(light.grey5).toBe("#EDF0ED")
-    expect(light.grey6).toBe("#DFE3DF")
-    expect(light.grey7).toBe("#F7F8F7")
+    expect(light.grey5).toBe("#FEDBC2")
+    expect(light.grey6).toBe("#F6C6A7")
+    expect(light.grey7).toBe("#F5E5D6")
     expect(dark.grey7).toBe("#151816")
   })
 
@@ -157,7 +157,13 @@ describe("field fill values", () => {
 
   // Static fills sit between the background and the tappable fill in both modes.
   it("orders static fills between the background and the tappable fill", () => {
-    const luminance = (hex: string) => parseInt(hex.slice(1, 3), 16)
+    const luminance = (hex: string) => {
+      const channels = [1, 3, 5].map((index) => {
+        const value = parseInt(hex.slice(index, index + 2), 16) / 255
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    }
 
     expect(luminance(light.surfaceStatic)).toBeLessThan(
       luminance(light.backgroundDefault),

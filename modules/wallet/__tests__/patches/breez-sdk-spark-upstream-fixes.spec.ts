@@ -89,12 +89,23 @@ describe("Breez SDK Spark upstream fixes", () => {
     expect(patches).toEqual([])
   })
 
-  it("carries no local patch, since the Activity fix now ships upstream", () => {
+  // The local patch is only the iPhone build fix (the podspec and the generated C++
+  // includes). The Activity fix ships upstream, so the patch must not touch Android.
+  it("patches only the iPhone build, since the Activity fix now ships upstream", () => {
     const patches = readdirSync(join(REPO_ROOT, "patches")).filter((name) =>
       name.startsWith(`${PKG.replace("/", "+")}+`),
     )
+    const patched = patches.flatMap((name) =>
+      readFileSync(join(REPO_ROOT, "patches", name), "utf8")
+        .split("\n")
+        .filter((line) => line.startsWith("diff --git "))
+        .map((line) => line.split(` b/node_modules/${PKG}/`)[1]),
+    )
 
-    expect(patches).toEqual([])
+    expect(patched.length).toBeGreaterThan(0)
+    for (const file of patched) {
+      expect(file).toMatch(/^(BreezSdkSparkReactNative\.podspec|cpp\/generated\/)/)
+    }
   })
 
   it("reads the current Activity through the React context, as RN 0.80+ requires", () => {

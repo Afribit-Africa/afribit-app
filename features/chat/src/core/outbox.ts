@@ -5,7 +5,7 @@ import type { MatrixPort } from './types';
 
 export interface OutboxEntry { transactionId: string; roomId: string; text: string; createdAt: number }
 type Entry = OutboxEntry;
-const KEY = 'outbox.v1';
+const KEY = 'outbox_v1';
 
 /** Crash-safe queue. Persist only SDK-sealed ciphertext in the feature's secure scope. */
 export class EncryptedOutbox {

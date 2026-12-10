@@ -3,7 +3,8 @@ import { notificationData, type NotificationTarget } from './notificationRoutesC
 
 // Show feature notifications while the shell is open too; without a handler the OS drops them.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+  // A notification plays a sound only when it asked for one (Profile → Sounds decides that).
+  handleNotification: async (n) => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: Boolean(n.request.content.sound), shouldSetBadge: false }),
 });
 
 export type LocalNotifyResult = 'shown' | 'no-permission';
@@ -18,11 +19,12 @@ export async function showLocalNotification(
   title: string,
   body: string,
   target?: NotificationTarget,
+  sound = false,
 ): Promise<LocalNotifyResult> {
   const permission = await Notifications.getPermissionsAsync();
   if (!permission.granted) return 'no-permission';
   await Notifications.scheduleNotificationAsync({
-    content: { title: `${sender} · ${title}`, body, sound: false, ...(target ? { data: notificationData(target) } : {}) },
+    content: { title: `${sender} · ${title}`, body, sound: sound ? 'default' : false, ...(target ? { data: notificationData(target) } : {}) },
     trigger: null,
   });
   return 'shown';

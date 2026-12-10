@@ -1,13 +1,8 @@
 import React from "react"
 import { Platform } from "react-native"
 
-import { useTheme } from "@rn-vui/themed"
-
-import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
-import { GaloySecondaryButton } from "@app/components/atomic/galoy-secondary-button"
-import { IconHero } from "@app/components/icon-hero"
+import { Button, Screen, Text } from "@afribit/design"
 import { useI18nContext } from "@app/i18n/i18n-react"
-import { testProps } from "@app/utils/testProps"
 
 import {
   MigrationCheckpoint,
@@ -15,14 +10,10 @@ import {
 } from "../../account-migration/hooks"
 
 import { useBackupMethods } from "./hooks"
-import { OnboardingScreenLayout } from "./layouts"
 import { getCloudProviderName } from "./utils"
 
 export const BackupMethodScreen: React.FC = () => {
   const { LL } = useI18nContext()
-  const {
-    theme: { colors },
-  } = useTheme()
 
   const {
     isCredentialBackupAvailable,
@@ -40,37 +31,40 @@ export const BackupMethodScreen: React.FC = () => {
   const canShowCredentialBackup = isNonIosPlatform && isCredentialBackupAvailable
 
   return (
-    <OnboardingScreenLayout
+    <Screen
+      edges={["bottom"]}
       footer={
         <>
-          <GaloyPrimaryButton
-            title={cloudProvider}
+          <Button
+            label={cloudProvider}
             onPress={handleCloudBackup}
-            {...testProps("backup-cloud-button")}
+            testID="backup-cloud-button"
           />
           {/* TODO: disabled on iOS while credential-based backup integration is completed */}
           {canShowCredentialBackup && (
-            <GaloySecondaryButton
-              title={LL.BackupScreen.BackupMethod.passwordManager()}
+            <Button
+              label={LL.BackupScreen.BackupMethod.passwordManager()}
+              kind="secondary"
               onPress={handleCredentialBackup}
-              loading={credentialLoading}
-              {...testProps("backup-credential-button")}
+              busy={credentialLoading}
+              testID="backup-credential-button"
             />
           )}
-          <GaloySecondaryButton
-            title={LL.BackupScreen.BackupMethod.manualBackup()}
+          <Button
+            label={LL.BackupScreen.BackupMethod.manualBackup()}
+            kind="secondary"
             onPress={handleManualBackup}
-            {...testProps("backup-manual-button")}
+            testID="backup-manual-button"
           />
         </>
       }
     >
-      <IconHero
-        icon="cloud"
-        iconColor={colors.success}
-        title={LL.BackupScreen.BackupMethod.title()}
-        subtitle={LL.BackupScreen.BackupMethod.subtitle({ provider: cloudProvider })}
-      />
-    </OnboardingScreenLayout>
+      <Text variant="welcome" accessibilityRole="header">
+        {LL.BackupScreen.BackupMethod.title()}
+      </Text>
+      <Text tone="muted">
+        {LL.BackupScreen.BackupMethod.subtitle({ provider: cloudProvider })}
+      </Text>
+    </Screen>
   )
 }

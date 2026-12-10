@@ -7,9 +7,10 @@ import { AccountTypeSelectionScreen } from "@app/screens/account-type-selection"
 
 const mockNavigate = jest.fn()
 const mockMode = jest.fn()
+const mockGoBack = jest.fn()
 
 jest.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
+  useNavigation: () => ({ navigate: mockNavigate, goBack: mockGoBack }),
   useRoute: () => ({ params: { mode: mockMode() } }),
 }))
 
@@ -17,27 +18,34 @@ jest.mock("@react-navigation/native-stack", () => ({
   NativeStackNavigationProp: jest.fn(),
 }))
 
+jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }))
+jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: jest.requireActual("react-native").View,
+}))
+
 jest.mock("@app/i18n/i18n-react", () => ({
   useI18nContext: () => ({
     LL: {
-      AccountTypeSelectionScreen: {
-        title: () => "Choose account type",
-        descriptionDefault: () => "Please choose your preferred type of wallet.",
-        descriptionSelected: () => "Please choose account type.",
-        chooseMethod: () => "Choose method",
-        custodialLabel: () => "Custodial",
-        selfCustodialLabel: () => "Non-custodial",
-        custodialDescription: () => "We hold the funds on your behalf",
-        selfCustodialDescription: () => "Only you can access funds",
-        continueButton: () => "Continue",
-        selfCustodialDisabled: () => "Non-custodial is temporarily unavailable.",
-        restoreComingSoonTitle: () => "Coming soon",
-        restoreComingSoonDescription: () =>
-          "Restore flow will be available in a future update.",
+      common: { back: () => "Back" },
+      AccountTypeSelectionScreen: { continueButton: () => "Continue" },
+      WalletSetup: {
+        choose: () => "Choose how to keep your wallet",
+        keepIt: () => "You keep it yourself",
+        onlyYou: () => "Only you can open this wallet.",
+        blinkKeeps: () => "Blink keeps it for you",
+        blinkSignIn: () => "Sign in with your Blink account.",
+        recommended: () => "Recommended",
+        restore: () => "Where is your wallet?",
+        restoreWallet: () => "Recovery words or backup",
+        restoreWalletDetail: () => "Use your 12 words or a saved backup.",
+        blinkAccount: () => "Blink account",
+        blinkMethods: () => "Phone, email or Telegram",
+        walletUnavailable: () => "Wallets you keep yourself are temporarily unavailable.",
       },
     },
   }),
 }))
+
 
 const mockUseAccountTypeOptions = jest.fn()
 jest.mock("@app/hooks/use-account-type-options", () => ({
@@ -59,74 +67,6 @@ jest.mock("@app/hooks/use-creation-block", () => ({
   }),
 }))
 
-const mockCardDefaultBg = "#1d1d1d"
-const mockCardSelectedBg = "#2B2B2B"
-const mockPrimary = "#fc5805"
-
-jest.mock("@rn-vui/themed", () => ({
-  makeStyles:
-    (fn: (args: { colors: Record<string, string> }) => Record<string, object>) => () =>
-      fn({
-        colors: {
-          accent: "#fc5805",
-          textMuted: "#949494",
-          textDisabled: "#999",
-          surfaceInteractive: "#1d1d1d",
-          surfacePressed: "#2B2B2B",
-          textOnBackground: "#000",
-        },
-      }),
-  Text: ({ children, ...props }: { children: React.ReactNode }) =>
-    React.createElement("Text", props, children),
-  useTheme: () => ({
-    theme: {
-      colors: {
-        accent: "#fc5805",
-        surfaceInteractive: "#1d1d1d",
-        surfacePressed: "#2B2B2B",
-      },
-    },
-  }),
-}))
-
-jest.mock("@app/components/atomic/galoy-icon", () => ({
-  GaloyIcon: () => React.createElement("View", { testID: "galoy-icon" }),
-}))
-
-jest.mock("@app/components/atomic/galoy-primary-button", () => ({
-  GaloyPrimaryButton: ({
-    title,
-    onPress,
-    ...props
-  }: {
-    title: string
-    onPress: () => void
-  }) =>
-    React.createElement(
-      "Pressable",
-      { onPress, ...props },
-      React.createElement("Text", {}, title),
-    ),
-}))
-
-jest.mock("@app/components/screen", () => ({
-  Screen: ({ children }: { children: React.ReactNode }) =>
-    React.createElement("View", {}, children),
-}))
-
-jest.mock("@app/utils/testProps", () => ({
-  testProps: (id: string) => ({ testID: id }),
-}))
-
-/**
- * The screen only needs PhoneLoginInitiateType from the barrel, so the barrel is
- * replaced by its leaf module: that keeps the real wire values while leaving the
- * firebase app-check native module out of the test.
- */
-jest.mock("@app/screens/phone-auth-screen", () =>
-  jest.requireActual("@app/screens/phone-auth-screen/phone-login-initiate-type"),
-)
-
 describe("AccountTypeSelectionScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -141,24 +81,26 @@ describe("AccountTypeSelectionScreen", () => {
     })
   })
 
-  it("renders title and description", () => {
-    const { getByText } = render(<AccountTypeSelectionScreen />)
+  it("shows roomy, named choices and checks the recommended option on create", () => {
+    const { getByRole, getByTestId } = render(<AccountTypeSelectionScreen />)
 
-    expect(getByText("Please choose your preferred type of wallet.")).toBeTruthy()
+    expect(getByRole("header", { name: "Choose how to keep your wallet" })).toBeTruthy()
+    expect(getByTestId("self-custodial-option")).toBeChecked()
+    expect(getByTestId("custodial-option")).not.toBeChecked()
+
+    fireEvent.press(getByTestId("custodial-option"))
+    expect(getByTestId("custodial-option")).toBeChecked()
+    expect(getByTestId("self-custodial-option")).not.toBeChecked()
   })
 
-  it("renders both account options", () => {
-    const { getByText } = render(<AccountTypeSelectionScreen />)
+  it("goes back to Welcome", () => {
+    const { getByRole } = render(<AccountTypeSelectionScreen />)
 
-    expect(getByText("Custodial")).toBeTruthy()
-    expect(getByText("Non-custodial")).toBeTruthy()
+    fireEvent.press(getByRole("button", { name: "Back" }))
+
+    expect(mockGoBack).toHaveBeenCalledTimes(1)
   })
 
-  it("renders choose method button when nothing selected", () => {
-    const { getByText } = render(<AccountTypeSelectionScreen />)
-
-    expect(getByText("Choose method")).toBeTruthy()
-  })
 
   it("hands self-custodial to the mode choice without locating anyone", async () => {
     mockCheckBlockReason.mockResolvedValue("region")
@@ -262,42 +204,14 @@ describe("AccountTypeSelectionScreen", () => {
     expect(mockNavigate).toHaveBeenCalledWith("selfCustodialRestoreMethod")
   })
 
-  it("does not navigate when nothing selected", async () => {
+  it("does not navigate before the user selects a restore source", async () => {
+    mockMode.mockReturnValue("restore")
     const { getByTestId } = render(<AccountTypeSelectionScreen />)
 
     fireEvent.press(getByTestId("continue-button"))
     await flushEffects()
 
     expect(mockNavigate).not.toHaveBeenCalled()
-  })
-
-  it("uses grey5 as default card background and grey6 when selected", () => {
-    const { getByTestId } = render(<AccountTypeSelectionScreen />)
-
-    const custodialCard = getByTestId("custodial-option")
-    const selfCustodialCard = getByTestId("self-custodial-option")
-
-    expect(custodialCard.props.style).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ backgroundColor: mockCardDefaultBg }),
-      ]),
-    )
-    expect(selfCustodialCard.props.style).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ backgroundColor: mockCardDefaultBg }),
-      ]),
-    )
-
-    fireEvent.press(custodialCard)
-
-    expect(custodialCard.props.style).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          backgroundColor: mockCardSelectedBg,
-          borderColor: mockPrimary,
-        }),
-      ]),
-    )
   })
 
   it("preselects the survivor when an option stops being offered", async () => {
@@ -320,12 +234,9 @@ describe("AccountTypeSelectionScreen", () => {
   it("holds the cards still while a check is running", () => {
     mockIsChecking.mockReturnValue(true)
 
-    const { getByTestId, getByText } = render(<AccountTypeSelectionScreen />)
+    const { getByTestId } = render(<AccountTypeSelectionScreen />)
     fireEvent.press(getByTestId("custodial-option"))
-
-    // A selection changed mid-check would leave the answer describing the other option,
-    // so the button still asks the user to choose rather than offering to continue.
-    expect(getByText("Choose method")).toBeTruthy()
+    expect(getByTestId("self-custodial-option")).toBeChecked()
   })
 
   it("waits for the account count before it can refuse a first signup", () => {
@@ -334,7 +245,7 @@ describe("AccountTypeSelectionScreen", () => {
     const { getByTestId } = render(<AccountTypeSelectionScreen />)
     fireEvent.press(getByTestId("custodial-option"))
 
-    expect(getByTestId("continue-button").props.disabled).toBe(true)
+    expect(getByTestId("continue-button")).toBeDisabled()
   })
 
   /**
@@ -351,7 +262,7 @@ describe("AccountTypeSelectionScreen", () => {
     const { getByTestId } = render(<AccountTypeSelectionScreen />)
     fireEvent.press(getByTestId("custodial-option"))
 
-    expect(getByTestId("continue-button").props.disabled).toBe(false)
+    expect(getByTestId("continue-button")).toBeEnabled()
   })
 
   it("does not wait for the account count when restoring self-custodial", () => {
@@ -361,7 +272,7 @@ describe("AccountTypeSelectionScreen", () => {
     const { getByTestId } = render(<AccountTypeSelectionScreen />)
     fireEvent.press(getByTestId("self-custodial-option"))
 
-    expect(getByTestId("continue-button").props.disabled).toBe(false)
+    expect(getByTestId("continue-button")).toBeEnabled()
   })
 
   /** A self-custodial creation is refused after the mode screen, if at all, so this screen
@@ -372,7 +283,7 @@ describe("AccountTypeSelectionScreen", () => {
     const { getByTestId } = render(<AccountTypeSelectionScreen />)
     fireEvent.press(getByTestId("self-custodial-option"))
 
-    expect(getByTestId("continue-button").props.disabled).toBe(false)
+    expect(getByTestId("continue-button")).toBeEnabled()
   })
 
   it("renders only the cards the offered options name", () => {

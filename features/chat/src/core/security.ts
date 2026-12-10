@@ -40,3 +40,28 @@ export function paymentRequest(value: string): string | null {
   if (/^(?:lightning:)?ln(?:bc|tb|bcrt)[0-9]*[munp]?1[02-9ac-hj-np-z]+$/i.test(trimmed) || /^(?:lightning:)?lnurl1[02-9ac-hj-np-z]+$/i.test(trimmed)) return trimmed.replace(/^lightning:/i, '');
   return null;
 }
+
+/**
+ * The broker's `wallet.createRequest` limits (packages/kernel/src/broker.ts). Chat repeats
+ * them so a bad request is refused before it reaches the broker, never as a Wallet denial.
+ */
+const REQUEST_NOTE_MAX = 140;
+const REQUEST_MAX_KES = 1_000_000;
+const REQUEST_MAX_SATS = 2_100_000_000_000_000;
+/** Control characters (including newlines and tabs) and Unicode line separators, as in the broker. */
+const CONTROL_OR_LINEBREAK = /[\u0000-\u001F\u007F\u2028\u2029]/;
+
+/** A request amount the Wallet accepts: a finite whole number above zero, within the broker's cap. */
+export function validateRequestAmount(amount: { currency: 'KES' | 'BTC'; value: number }): void {
+  const { currency, value } = amount;
+  if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(value)) throw new ChatError('invalid-request');
+  if (value > (currency === 'BTC' ? REQUEST_MAX_SATS : REQUEST_MAX_KES)) throw new ChatError('invalid-request');
+}
+
+/** The request note the Wallet accepts, trimmed, or undefined when none was given. */
+export function validateRequestNote(note: string | undefined): string | undefined {
+  if (note === undefined) return undefined;
+  const trimmed = note.trim();
+  if (trimmed.length > REQUEST_NOTE_MAX || CONTROL_OR_LINEBREAK.test(trimmed)) throw new ChatError('invalid-request');
+  return trimmed;
+}

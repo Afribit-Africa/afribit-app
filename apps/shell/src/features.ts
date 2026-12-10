@@ -11,6 +11,8 @@ type Loader = () => ComponentType<FeatureProps>;
 export const FEATURE_ENTRIES: Readonly<Record<string, Loader>> = {
   wallet: () => require('./wallet/WalletMount').default,
   chat: () => require('./chat/ChatMount').default,
+  tasks: () => require('@afribit/feature-tasks').default,
+  fund: () => require('@afribit/feature-fund').default,
   ai: () => require('@afribit/feature-ai').default,
   diagnostics: () => require('@afribit/feature-diagnostics').default,
 };

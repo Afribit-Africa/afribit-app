@@ -1,107 +1,219 @@
-import { AppTile, Button, Card, Icon, ListRow, Screen, StatusPill, Text, color, space, type IconName, type PillTone } from '@afribit/design';
-import type { ConnectivityState } from '@afribit/feature-sdk';
-import { router } from 'expo-router';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
-import { availabilityLabel, connectivityLabel, pick, strings } from '../../i18n';
+import {
+  AppIcon, Avatar, Icon, StatusPill, Text, appIconSize, radius, riftLight, riftLightLayout, sidePadding, space, touchTarget,
+} from '@afribit/design';
+import type { Locale } from '@afribit/feature-sdk';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { AppState, Image, ImageBackground, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { connectivityLabel, pick, strings } from '../../i18n';
 import { FEATURE_LOOK } from '../../release-policy';
-import { openFeature } from '../../shell/openFeature';
+import { homeLauncherApps } from '../../shell/homeLauncher';
 import { MeshAlertCard } from '../../shell/MeshAlertCard';
+import { MeshDnsCard } from '../../shell/MeshDnsCard';
+import { openFeature } from '../../shell/openFeature';
+import { useAvatarVisibility } from '../../shell/useAvatarVisibility';
 import { useShell } from '../../shell/ShellProvider';
 
-const STATE_TONE: Record<ConnectivityState, PillTone> = {
-  INTERNET: 'positive', DEGRADED: 'warning', LOCAL_ONLY: 'positive', OFFLINE: 'neutral', UNTRUSTED_PORTAL: 'warning',
-};
+const minuteMs = 60_000;
 
-/** Afribit Home: a hub for apps, not a dashboard (Product Flow §1, PRD §3.2). */
+function HomeClock({ locale }: { locale: Locale }) {
+  const [now, setNow] = useState(() => new Date());
+  useFocusEffect(useCallback(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const update = () => {
+      clearTimeout(timer);
+      const current = new Date();
+      setNow(current);
+      timer = setTimeout(update, minuteMs - (current.getTime() % minuteMs));
+    };
+    update();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') update();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, []));
+
+  const formatLocale = locale === 'sw' ? 'sw-KE' : 'en-KE';
+  return (
+    <View>
+      <Text variant="supporting" style={styles.date}>
+        {now.toLocaleDateString(formatLocale, { weekday: 'long', day: 'numeric', month: 'long' })}
+      </Text>
+      <Text testID="home-clock" variant="display" style={styles.clock}>
+        {now.toLocaleTimeString(formatLocale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+      </Text>
+    </View>
+  );
+}
+
+/** Home launches the registered apps and shows the state of the current connection. */
 export default function Home() {
   const shell = useShell();
-  const { setup, connectivity, registry } = shell;
+  const avatar = useAvatarVisibility(space.s + touchTarget);
+  const { setup, connectivity, registry, availabilityOf } = shell;
+  const { width, fontScale } = useWindowDimensions();
   const t = strings[setup.locale];
-  const visible = registry.features.filter((f) => f.enabled);
-  const rows: (typeof visible)[] = [];
-  for (let i = 0; i < visible.length; i += 2) rows.push(visible.slice(i, i + 2));
+  const apps = homeLauncherApps(registry.features, availabilityOf, setup.locale);
+  const measure = (width - 2 * sidePadding) / fontScale;
+  const tileWidth = measure >= riftLightLayout.fourColumnMeasure ? styles.fourColumns
+    : measure >= riftLightLayout.threeColumnMeasure ? styles.threeColumns : styles.twoColumns;
   const last = shell.lastAppId ? registry.get(shell.lastAppId) : undefined;
   const onMesh = connectivity.meshTrust !== 'none';
+  const connection = connectivityLabel(connectivity.state, setup.locale);
+  const connectionTitle = onMesh ? 'Afribit Mesh' : t.connectTitle;
+  const online = connectivity.state === 'INTERNET';
 
   return (
-    <Screen edges={['top']}>
-      <View style={styles.header}>
-        <View style={styles.brand}>
-          <Image source={require('../../../assets/images/afribit-symbol.png')} style={styles.logo} accessibilityLabel="Afribit" />
-          <Text variant="section">{t.greeting(setup.nickname)}</Text>
-        </View>
-        <Pressable testID="home-profile" accessibilityRole="button" accessibilityLabel={t.tabProfile} onPress={() => router.navigate('/profile')} hitSlop={8} style={styles.avatar}>
-          <Text variant="button">{setup.nickname.slice(0, 1).toUpperCase()}</Text>
-        </Pressable>
-      </View>
-
-      <Pressable testID="home-connectivity" accessibilityRole="button" onPress={() => router.navigate('/connect')} style={styles.statusRow}>
-        <StatusPill
-          label={onMesh ? `Afribit Mesh · ${connectivityLabel(connectivity.state, setup.locale)}` : connectivityLabel(connectivity.state, setup.locale)}
-          tone={STATE_TONE[connectivity.state]}
-          icon={onMesh ? 'shield-checkmark' : connectivity.state === 'OFFLINE' ? 'cloud-offline-outline' : 'wifi'}
-        />
-        {shell.simulatedMesh ? <StatusPill label={t.simulated} tone="warning" /> : null}
-      </Pressable>
-
-      <MeshAlertCard alert={shell.meshAlert} locale={setup.locale} />
-
-      <Text variant="welcome">{t.homePrompt}</Text>
-
-      <View style={styles.grid}>
-        {rows.map((row) => (
-          <View key={row.map((f) => f.manifest.id).join()} style={styles.gridRow}>
-            {row.map((f) => {
-              const id = f.manifest.id;
-              const look = FEATURE_LOOK[id] ?? { icon: 'apps', accent: color.ink };
-              return (
-                <AppTile
-                  key={id}
-                  testID={`tile-${id}`}
-                  title={pick(f.manifest.displayName, setup.locale)}
-                  subtitle={pick(f.manifest.tagline, setup.locale)}
-                  icon={look.icon as IconName}
-                  accent={look.accent}
-                  status={availabilityLabel(shell.availabilityOf(id), setup.locale)}
-                  onPress={() => openFeature(shell, id)}
-                />
-              );
-            })}
-            {row.length === 1 ? <View style={styles.spacer} /> : null}
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <ScrollView style={styles.canvas} contentContainerStyle={styles.scroll} onScroll={avatar.onScroll} scrollEventThrottle={32}>
+        <ImageBackground style={styles.hero} source={require('../../../assets/images/rift-light-wallpaper.png')}>
+          <View style={styles.header}>
+            <View style={styles.brand}>
+              <Image accessible={false} source={require('../../../assets/images/afribit-symbol.png')} style={styles.logo} />
+              <Text variant="section" style={styles.ink}>Afribit</Text>
+            </View>
+            <Pressable
+              testID="home-profile"
+              accessibilityRole="button"
+              accessibilityLabel={t.tabProfile}
+              onPress={() => router.navigate('/(tabs)/profile')}
+              style={({ pressed }) => [styles.profile, pressed && styles.pressed]}
+            >
+              <Avatar id={setup.avatarId} name={setup.nickname || t.tabProfile} motion={setup.avatarMotion} visible={avatar.visible} />
+            </Pressable>
           </View>
-        ))}
-      </View>
+          <Text accessibilityRole="header" variant="welcome" style={styles.ink}>{t.greeting(setup.nickname)}</Text>
+          <HomeClock locale={setup.locale} />
+        </ImageBackground>
 
-      {last && shell.availabilityOf(last.manifest.id).status !== 'unavailable' ? (
-        <Card>
-          <ListRow
-            testID="home-resume"
-            icon={(FEATURE_LOOK[last.manifest.id]?.icon ?? 'apps') as IconName}
-            title={t.resume}
-            detail={pick(last.manifest.displayName, setup.locale)}
-            onPress={() => openFeature(shell, last.manifest.id)}
-          />
-        </Card>
-      ) : null}
+        <View style={styles.body}>
+          <Pressable
+            testID="home-connectivity"
+            accessibilityRole="button"
+            accessibilityLabel={`${connectionTitle}. ${connection}${shell.simulatedMesh ? `. ${t.simulated}` : ''}`}
+            onPress={() => router.navigate('/connect')}
+            style={({ pressed }) => [styles.connection, pressed && styles.pressed]}
+          >
+            <AppIcon id="mesh" />
+            <View style={styles.flex}>
+              <Text variant="section" style={styles.inverse}>{connectionTitle}</Text>
+              <Text variant="supporting" style={online ? styles.connected : styles.inverse}>{connection}</Text>
+              {shell.simulatedMesh ? <StatusPill label={t.simulated} tone="warning" /> : null}
+            </View>
+            <Icon name="chevron-forward" tint={riftLight.paper} />
+          </Pressable>
 
-      <Button testID="home-all-apps" label={t.allApps} kind="secondary" icon="grid-outline" onPress={() => router.navigate('/apps')} />
-      <View style={styles.footNote}>
-        <Icon name="shield-outline" size={16} tint={color.muted} />
-        <Text variant="supporting" tone="muted" style={styles.flex}>{t.appsBody}</Text>
-      </View>
-    </Screen>
+          <MeshAlertCard alert={shell.meshAlert} locale={setup.locale} />
+          <MeshDnsCard fix={shell.meshDnsFix} locale={setup.locale} />
+
+          <View style={styles.grid}>
+            {apps.map((app) => (
+              <Pressable
+                key={app.id}
+                testID={`tile-${app.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={[app.title, app.reason].filter(Boolean).join('. ')}
+                onPress={() => openFeature(shell, app.id)}
+                style={({ pressed }) => [styles.appTile, tileWidth, pressed && styles.pressed]}
+              >
+                <AppIcon id={app.icon} size={appIconSize.tile} muted={app.unavailable} />
+                <Text variant="supporting" style={styles.appTitle}>{app.title}</Text>
+                {app.reason ? <Text variant="label" style={styles.appReason}>{app.reason}</Text> : null}
+              </Pressable>
+            ))}
+          </View>
+
+          {last && availabilityOf(last.manifest.id).status !== 'unavailable' ? (
+            <Pressable
+              testID="home-resume"
+              accessibilityRole="button"
+              accessibilityLabel={`${t.resume}. ${pick(last.manifest.displayName, setup.locale)}`}
+              onPress={() => openFeature(shell, last.manifest.id)}
+              style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+            >
+              <AppIcon id={FEATURE_LOOK[last.manifest.id]?.icon ?? last.manifest.id} />
+              <View style={styles.flex}>
+                <Text variant="button" style={styles.ink}>{t.resume}</Text>
+                <Text variant="supporting" style={styles.date}>{pick(last.manifest.displayName, setup.locale)}</Text>
+              </View>
+              <Icon name="chevron-forward" tint={riftLight.plum} />
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            testID="home-all-apps"
+            accessibilityRole="button"
+            accessibilityLabel={t.allApps}
+            onPress={() => router.navigate('/apps')}
+            style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+          >
+            <Icon name="grid-outline" tint={riftLight.plum} />
+            <Text variant="button" style={[styles.ink, styles.flex]}>{t.allApps}</Text>
+            <Icon name="chevron-forward" tint={riftLight.plum} />
+          </Pressable>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: space.m },
-  logo: { width: 36, height: 36 },
-  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.white, borderWidth: 1, borderColor: color.divider, alignItems: 'center', justifyContent: 'center' },
-  statusRow: { flexDirection: 'row', gap: space.s, minHeight: 32, alignItems: 'center' },
-  grid: { gap: space.m },
-  gridRow: { flexDirection: 'row', gap: space.m },
-  spacer: { flex: 1 },
-  footNote: { flexDirection: 'row', gap: space.s, alignItems: 'flex-start' },
+  safeArea: { flex: 1, backgroundColor: riftLight.sky },
+  canvas: { flex: 1, backgroundColor: riftLight.paper },
+  scroll: { paddingBottom: space.xl },
+  hero: {
+    minHeight: riftLightLayout.wallpaperHeight,
+    paddingHorizontal: sidePadding,
+    paddingTop: space.s,
+    paddingBottom: space.x3,
+    backgroundColor: riftLight.sky,
+  },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m, marginBottom: space.l },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: space.s, flexShrink: 1 },
+  logo: { width: appIconSize.regular, height: appIconSize.regular },
+  profile: { width: touchTarget, height: touchTarget, alignItems: 'center', justifyContent: 'center' },
+  date: { color: riftLight.plumMuted },
+  clock: { color: riftLight.plum, marginStart: -space.xs, fontVariant: ['tabular-nums'] },
+  ink: { color: riftLight.plum },
+  body: { paddingHorizontal: sidePadding, marginTop: -space.xl, gap: space.l },
+  connection: {
+    minHeight: touchTarget,
+    flexDirection: 'row',
+    gap: space.m,
+    alignItems: 'center',
+    padding: space.l,
+    backgroundColor: riftLight.plum,
+    borderRadius: radius.card,
+  },
+  inverse: { color: riftLight.paper },
+  connected: { color: riftLight.connected },
   flex: { flex: 1 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space.m },
+  appTile: {
+    minHeight: touchTarget,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingHorizontal: space.xs,
+    paddingVertical: space.s,
+    gap: space.xs,
+  },
+  twoColumns: { width: '50%' },
+  threeColumns: { width: '33.3333%' },
+  fourColumns: { width: '25%' },
+  appTitle: { color: riftLight.plum, textAlign: 'center' },
+  appReason: { color: riftLight.plumMuted, textAlign: 'center' },
+  link: {
+    minHeight: touchTarget,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: riftLight.divider,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: space.s,
+    gap: space.m,
+  },
+  pressed: { opacity: riftLightLayout.pressedOpacity },
 });

@@ -4,11 +4,10 @@ import { render, fireEvent } from "@testing-library/react-native"
 import { loadLocale } from "@app/i18n/i18n-util.sync"
 import { i18nObject } from "@app/i18n/i18n-util"
 
-import { IconHero } from "@app/components/icon-hero"
+import { color } from "@afribit/design"
 import { MigrationCheckpoint } from "@app/screens/account-migration/hooks"
 import { InfoBanner } from "@app/components/info-banner"
 import { CloudBackupScreen } from "@app/screens/self-custodial/onboarding/cloud-backup-screen"
-import theme from "@app/rne-theme/theme"
 import { ContextForScreen } from "../../helper"
 import { flushEffects } from "../../../helpers/flush-effects"
 
@@ -71,18 +70,6 @@ jest.mock("@app/screens/account-migration/hooks", () => ({
   ...jest.requireActual("@app/screens/account-migration/hooks"),
   useMigrationBackupCheckpoint: (step: string) => mockUseMigrationBackupCheckpoint(step),
 }))
-
-jest.mock("@app/components/icon-hero", () => {
-  const { Text } = jest.requireActual("react-native")
-  return {
-    IconHero: jest.fn(({ title, subtitle }: { title: string; subtitle: string }) => (
-      <>
-        <Text>{title}</Text>
-        <Text>{subtitle}</Text>
-      </>
-    )),
-  }
-})
 
 jest.mock("@app/components/info-banner", () => {
   const { Text } = jest.requireActual("react-native")
@@ -206,19 +193,10 @@ describe("CloudBackupScreen", () => {
     expect(props.title).toBe(LL.BackupScreen.CloudBackup.importantTitle())
   })
 
-  it("renders the hero icon with the green color", async () => {
-    render(
-      <ContextForScreen>
-        <CloudBackupScreen />
-      </ContextForScreen>,
-    )
-    await flushEffects()
-
-    const iconHeroMock = IconHero as unknown as jest.Mock
-    const props = iconHeroMock.mock.calls[0][0]
-
-    expect(props.iconColor).toBe(theme.lightColors?.success)
-    expect(props.icon).toBe("cloud")
+  it("uses ink for the primary backup action and exposes the screen heading", async () => {
+    const { getByRole, getByTestId } = await renderScreen()
+    expect(getByRole("header", { name: LL.BackupScreen.CloudBackup.title() })).toBeTruthy()
+    expect(getByTestId("cloud-backup-continue")).toHaveStyle({ backgroundColor: color.ink })
   })
 
   it("delegates the CloudBackup checkpoint to the migration backup hook", async () => {

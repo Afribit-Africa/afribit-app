@@ -4,9 +4,13 @@ import { fireEvent, render } from "@testing-library/react-native"
 import { flushEffects } from "../../helpers/flush-effects"
 
 import { GetStartedScreen } from "@app/screens/get-started-screen/get-started-screen"
+import {
+  CREATE_REQUEST_TTL_MS,
+  requestWalletCreation,
+} from "@app/navigation/create-request"
 
 const mockNavigate = jest.fn()
-const mockSetOptions = jest.fn()
+const mockGoBack = jest.fn()
 const mockCanGoBack = jest.fn(() => false)
 const mockUseFeatureFlags = jest.fn()
 const mockUseAccountTypeOptions = jest.fn()
@@ -15,12 +19,11 @@ const mockIsChecking = jest.fn(() => false)
 const mockIsFirstSignupRuleReady = jest.fn(() => true)
 const mockLogGetStartedAction = jest.fn()
 let mockInstanceId = "Main"
-let mockThemeMode = "dark"
 
 jest.mock("@react-navigation/native", () => ({
   useNavigation: () => ({
     navigate: mockNavigate,
-    setOptions: mockSetOptions,
+    goBack: mockGoBack,
     canGoBack: mockCanGoBack,
   }),
 }))
@@ -68,98 +71,35 @@ jest.mock("@app/utils/analytics", () => ({
   logGetStartedAction: (...args: unknown[]) => mockLogGetStartedAction(...args),
 }))
 
+jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }))
+jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: jest.requireActual("react-native").View,
+}))
+
+jest.mock("@rn-vui/themed", () => ({
+  useTheme: () => ({ theme: { colors: { textPrimary: "#111312" } } }),
+  makeStyles: (styles: () => object) => styles,
+}))
+
 jest.mock("@app/i18n/i18n-react", () => ({
   useI18nContext: () => ({
     LL: {
-      GetStartedScreen: {
-        createAccount: () => "Create new account",
-        loginOrRestore: () => "Log in or restore",
-        login: () => "Login",
+      common: { back: () => "Back" },
+      WalletSetup: {
+        welcome: () => "Set up your wallet",
+        create: () => "Create a new wallet",
+        existing: () => "I already have a wallet",
       },
     },
   }),
 }))
 
-jest.mock("@app/utils/testProps", () => ({
-  testProps: (id: string) => ({ testID: id }),
-}))
-
-jest.mock("@app/components/atomic/galoy-primary-button", () => {
-  const ReactActual = jest.requireActual("react")
-  const { TouchableOpacity, Text } = jest.requireActual("react-native")
-  return {
-    GaloyPrimaryButton: ({
-      title,
-      onPress,
-      disabled,
-    }: {
-      title: string
-      onPress: () => void
-      disabled?: boolean
-    }) =>
-      ReactActual.createElement(
-        TouchableOpacity,
-        {
-          onPress,
-          disabled,
-          testID: "create-account-button",
-          accessibilityState: { disabled },
-        },
-        ReactActual.createElement(Text, null, title),
-      ),
-  }
-})
-
-jest.mock("@app/components/atomic/galoy-secondary-button", () => {
-  const ReactActual = jest.requireActual("react")
-  const { TouchableOpacity, Text } = jest.requireActual("react-native")
-  return {
-    GaloySecondaryButton: ({ title, onPress }: { title: string; onPress: () => void }) =>
-      ReactActual.createElement(
-        TouchableOpacity,
-        { onPress, testID: "login-button" },
-        ReactActual.createElement(Text, null, title),
-      ),
-  }
-})
-
-jest.mock("@app/components/screen", () => {
-  const ReactActual = jest.requireActual("react")
-  const { View } = jest.requireActual("react-native")
-  return {
-    Screen: ({
-      children,
-      headerShown,
-    }: {
-      children: React.ReactNode
-      headerShown?: boolean
-    }) => ReactActual.createElement(View, { testID: "screen", headerShown }, children),
-  }
-})
-
-jest.mock("@rn-vui/themed", () => {
-  const ReactActual = jest.requireActual("react")
-  return {
-    makeStyles:
-      (fn: (theme: { colors: Record<string, string> }) => Record<string, object>) => () =>
-        fn({ colors: { accent: "#fc5805" } }),
-    Text: ({ children, color }: { children: React.ReactNode; color?: string }) =>
-      ReactActual.createElement("Text", { color }, children),
-    useTheme: () => ({
-      theme: {
-        mode: mockThemeMode,
-        colors: { accent: mockThemeMode === "dark" ? "#ffad0d" : "#fc5805" },
-      },
-    }),
-  }
-})
 
 describe("GetStartedScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockCanGoBack.mockReturnValue(false)
     mockInstanceId = "Main"
-    mockThemeMode = "dark"
     mockCheckBlockReason.mockResolvedValue(null)
     mockIsChecking.mockReturnValue(false)
     mockIsFirstSignupRuleReady.mockReturnValue(true)
@@ -174,64 +114,99 @@ describe("GetStartedScreen", () => {
     })
   })
 
-  it("hides the header on a first install, where there is no account to return to", () => {
-    const { getByTestId } = render(<GetStartedScreen />)
+  it("shows the two wallet actions without a Back button on first open", () => {
+    const { getByRole, queryByRole } = render(<GetStartedScreen />)
 
-    expect(mockSetOptions).toHaveBeenCalledWith({ headerShown: false })
-    expect(getByTestId("screen").props.headerShown).toBe(false)
+    expect(getByRole("header", { name: "Set up your wallet" })).toBeTruthy()
+    expect(getByRole("button", { name: "Create a new wallet" })).toBeTruthy()
+    expect(getByRole("button", { name: "I already have a wallet" })).toBeTruthy()
+    expect(queryByRole("button", { name: "Back" })).toBeNull()
   })
 
-  it("shows the header back arrow when opened over an existing account", () => {
+  it("goes back from Add account", () => {
     mockCanGoBack.mockReturnValue(true)
+    const { getByRole } = render(<GetStartedScreen />)
 
-    const { getByTestId } = render(<GetStartedScreen />)
+    fireEvent.press(getByRole("button", { name: "Back" }))
 
-    expect(mockSetOptions).toHaveBeenCalledWith({ headerShown: true })
-    expect(getByTestId("screen").props.headerShown).toBe(true)
+    expect(mockGoBack).toHaveBeenCalledTimes(1)
   })
 
-  it("names the instance on every build but production", () => {
+  it("shows a staging instance name and the Afribit logo", () => {
     mockInstanceId = "Staging"
-
-    const { getByText } = render(<GetStartedScreen />)
+    const { getByText, getByLabelText } = render(<GetStartedScreen />)
 
     expect(getByText("Staging")).toBeTruthy()
-  })
-
-  it("names the instance in the dark theme's accent under a dark theme", () => {
-    mockInstanceId = "Staging"
-
-    const { getByText } = render(<GetStartedScreen />)
-
-    expect(getByText("Staging").props.color).toBe("#ffad0d")
-  })
-
-  it("names the instance in the light theme's accent under a light theme", () => {
-    mockInstanceId = "Staging"
-    mockThemeMode = "light"
-
-    const { getByText } = render(<GetStartedScreen />)
-
-    expect(getByText("Staging").props.color).toBe("#fc5805")
-  })
-
-  it("shows the Afribit symbol in the light theme", () => {
-    mockThemeMode = "light"
-
-    const { getByLabelText } = render(<GetStartedScreen />)
-
     expect(getByLabelText("Afribit")).toBeTruthy()
   })
 
-  it("locates nobody, on landing or on pressing Create new account", async () => {
+  it("offers the account choice without checking the location", () => {
     const { getByTestId } = render(<GetStartedScreen />)
+    expect(mockCheckBlockReason).not.toHaveBeenCalled()
 
     fireEvent.press(getByTestId("create-account-button"))
+
+    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "create" })
+    expect(mockCheckBlockReason).not.toHaveBeenCalled()
+    expect(mockLogGetStartedAction).toHaveBeenCalledWith({
+      action: "create_device_account",
+      createDeviceAccountEnabled: false,
+    })
+  })
+
+  it("continues to restore or Blink sign-in from the existing-wallet button", () => {
+    const { getByTestId } = render(<GetStartedScreen />)
+
+    fireEvent.press(getByTestId("login-button"))
+
+    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "restore" })
+    expect(mockCheckBlockReason).not.toHaveBeenCalled()
+  })
+
+  it("opens the same choice once when the shell asked for setup", async () => {
+    requestWalletCreation(Date.now())
+    render(<GetStartedScreen />)
     await flushEffects()
 
-    // No account type has been chosen yet, so there is nothing to hold against a region.
-    expect(mockCheckBlockReason).not.toHaveBeenCalled()
     expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "create" })
+    expect(mockNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it("handles a shell setup request that arrives after Wallet opens", async () => {
+    render(<GetStartedScreen />)
+    expect(mockNavigate).not.toHaveBeenCalled()
+
+    requestWalletCreation(Date.now())
+    await flushEffects()
+
+    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "create" })
+  })
+
+  it("ignores a stale request", async () => {
+    requestWalletCreation(Date.now() - CREATE_REQUEST_TTL_MS)
+    render(<GetStartedScreen />)
+    await flushEffects()
+
+    expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+
+  it("keeps the two-button screen when self-custodial is off", () => {
+    mockUseFeatureFlags.mockReturnValue({
+      deviceAccountEnabled: false,
+      nonCustodialEnabled: false,
+    })
+    mockUseAccountTypeOptions.mockReturnValue({
+      options: ["custodial"],
+      defaultSelected: "custodial",
+      selfCustodialTemporarilyDisabled: true,
+    })
+
+    const { getByTestId, queryByTestId } = render(<GetStartedScreen />)
+
+    expect(getByTestId("create-account-button")).toBeTruthy()
+    expect(getByTestId("login-button")).toBeTruthy()
+    expect(queryByTestId("create-my-wallet")).toBeNull()
   })
 
   it("does not navigate when the check answers after the screen is gone", async () => {
@@ -261,7 +236,7 @@ describe("GetStartedScreen", () => {
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
-  it("disables Create new account while the check runs and ignores presses", () => {
+  it("disables Create a new wallet while the check runs and ignores presses", () => {
     mockIsChecking.mockReturnValue(true)
 
     const { getByTestId } = render(<GetStartedScreen />)
@@ -271,38 +246,6 @@ describe("GetStartedScreen", () => {
 
     fireEvent.press(button)
     expect(mockNavigate).not.toHaveBeenCalled()
-  })
-
-  it("routes to the selection screen when non-custodial is enabled and at least one option exists", async () => {
-    const { getByTestId } = render(<GetStartedScreen />)
-
-    fireEvent.press(getByTestId("create-account-button"))
-    await flushEffects()
-
-    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "create" })
-  })
-
-  /** A single offered type is submitted here rather than on the account type screen, which
-   *  is the only other place wired to the mode screen. Skipping straight to terms provisions
-   *  the account with no mode, and nothing asks again. */
-  it("routes through the mode screen when only the self-custodial option exists (e.g. US)", async () => {
-    mockUseAccountTypeOptions.mockReturnValue({
-      options: ["selfCustodial"],
-      defaultSelected: "selfCustodial",
-      selfCustodialTemporarilyDisabled: false,
-    })
-
-    const { getByTestId } = render(<GetStartedScreen />)
-    fireEvent.press(getByTestId("create-account-button"))
-    await flushEffects()
-
-    expect(mockNavigate).toHaveBeenCalledWith("selfCustodialChooseExperience", {
-      onContinue: { route: "acceptTermsAndConditions" },
-    })
-    expect(mockNavigate).not.toHaveBeenCalledWith(
-      "acceptTermsAndConditions",
-      expect.anything(),
-    )
   })
 
   it("checks the only option there is, since pressing create is that choice", async () => {
@@ -347,20 +290,6 @@ describe("GetStartedScreen", () => {
     )
   })
 
-  it("waits on nothing when it has only a screen to navigate to", async () => {
-    mockIsFirstSignupRuleReady.mockReturnValue(false)
-
-    const { getByTestId } = render(<GetStartedScreen />)
-    fireEvent.press(getByTestId("create-account-button"))
-    await flushEffects()
-
-    // No option is submitted here, so no rule this screen evaluates has to settle first.
-    expect(getByTestId("create-account-button").props.accessibilityState.disabled).toBe(
-      false,
-    )
-    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "create" })
-  })
-
   it("routes directly to trial T&C when non-custodial is off but custodial is allowed", async () => {
     mockUseFeatureFlags.mockReturnValue({
       deviceAccountEnabled: false,
@@ -384,18 +313,6 @@ describe("GetStartedScreen", () => {
       "selfCustodialChooseExperience",
       expect.anything(),
     )
-  })
-
-  it("leaves a closed region to the selection screen rather than pre-empting it", async () => {
-    mockCheckBlockReason.mockResolvedValue("region")
-
-    const { getByTestId } = render(<GetStartedScreen />)
-    fireEvent.press(getByTestId("create-account-button"))
-    await flushEffects()
-
-    // The refusal belongs to whichever option the user picks, which is not known here.
-    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "create" })
-    expect(mockNavigate).not.toHaveBeenCalledWith("unsupportedRegion", expect.anything())
   })
 
   it("does not count a refused press as the start of a signup", async () => {
@@ -439,17 +356,6 @@ describe("GetStartedScreen", () => {
     })
   })
 
-  it("counts the press that only navigates to the selection screen", async () => {
-    const { getByTestId } = render(<GetStartedScreen />)
-    fireEvent.press(getByTestId("create-account-button"))
-    await flushEffects()
-
-    expect(mockLogGetStartedAction).toHaveBeenCalledWith({
-      action: "create_device_account",
-      createDeviceAccountEnabled: false,
-    })
-  })
-
   it("redirects when the only available option is region-blocked (non-custodial off, custodial blocked)", async () => {
     mockUseFeatureFlags.mockReturnValue({
       deviceAccountEnabled: false,
@@ -470,14 +376,6 @@ describe("GetStartedScreen", () => {
     expect(mockNavigate).not.toHaveBeenCalledWith("acceptTermsAndConditions", {
       flow: "trial",
     })
-  })
-
-  it("routes Login to the selection screen with restore mode when non-custodial is enabled", () => {
-    const { getByTestId } = render(<GetStartedScreen />)
-
-    fireEvent.press(getByTestId("login-button"))
-
-    expect(mockNavigate).toHaveBeenCalledWith("accountTypeSelection", { mode: "restore" })
   })
 
   it("routes Login directly to phone login when non-custodial is off", () => {

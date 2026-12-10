@@ -1,22 +1,83 @@
 /**
- * Afribit OS brand tokens v1.0 (Afribit brand tokens, approved 2026-10-11).
- * Editorial Light. Do not hard-code colours or sizes outside this file.
+ * Rift Light is the Afribit OS system palette.
+ * Keep interface colours in tokens so the shell and its built-in apps agree.
  */
-export const color = {
-  ink: '#111312',
-  white: '#FFFFFF',
-  paper: '#F7F8F7',
-  gold: '#FAAB00',
-  forest: '#146B3A',
-  forestTint: '#F0F5F1',
-  muted: '#626963',
-  divider: '#E0E4E0',
-  inputBoundary: '#7C847E',
-  warning: '#8A5400',
-  warningTint: '#FBF3E6',
-  error: '#B42318',
-  errorTint: '#FBEDEC',
+export const riftLight = {
+  paper: '#FCF2E5',
+  sky: '#FEDBC2',
+  plum: '#320E32',
+  plumMuted: '#6C465B',
+  divider: '#DAC7C0',
+  terracotta: '#AA3F21',
+  apricot: '#FFAD66',
+  connected: '#73D775',
 } as const;
+
+export const palette = {
+  surface: riftLight.paper,
+  surfaceRaised: '#FFF9F0',
+  surfaceQuiet: '#F5E5D6',
+  surfaceInteractive: riftLight.sky,
+  surfacePressed: '#F6C6A7',
+  text: riftLight.plum,
+  textMuted: riftLight.plumMuted,
+  divider: riftLight.divider,
+  inputBoundary: '#876777',
+  accent: riftLight.terracotta,
+  accentFill: riftLight.apricot,
+  accentTint: riftLight.sky,
+  onAccent: riftLight.paper,
+  onDark: '#FFFFFF',
+  success: '#22613A',
+  successTint: '#EAF2DE',
+  warning: '#774605',
+  warningTint: '#FBE9C8',
+  danger: '#A22024',
+  dangerTint: '#FBE4DE',
+} as const;
+
+// Compatibility names used by existing screen and feature components.
+export const color = {
+  ...palette,
+  ink: palette.text,
+  white: palette.surfaceRaised,
+  paper: palette.surface,
+  paperShade: palette.surfaceQuiet,
+  gold: palette.accentFill,
+  forest: palette.success,
+  forestTint: palette.successTint,
+  muted: palette.textMuted,
+  error: palette.danger,
+  errorTint: palette.dangerTint,
+} as const;
+
+export const qrColor = { paper: '#FFFFFF', ink: '#111312' } as const;
+
+export const riftLightLayout = {
+  wallpaperHeight: 308,
+  dockLargeTextScale: 1.25,
+  fourColumnMeasure: 328,
+  threeColumnMeasure: 246,
+  pressedOpacity: 0.74,
+} as const;
+
+/** Brand marks take their foreground from the same palette on every surface. */
+export const appIconColor = {
+  wallet: { tile: '#FFAD66', mark: '#360D30' },
+  chat: { tile: '#4A1D9D', mark: '#FFF3DF' },
+  mesh: { tile: '#203C32', mark: '#DFF58B' },
+  fund: { tile: '#004D54', mark: '#C8FAD4' },
+  tasks: { tile: '#C41552', mark: '#FFE4ED' },
+  ai: { tile: '#142ACA', mark: '#E0D4FF' },
+  diagnostics: { tile: '#22134C', mark: '#C8A6FB' },
+  profile: { tile: '#FFD575', mark: '#360D30' },
+  muted: { tile: '#E5DAD5', mark: '#705F65' },
+  fallback: { tile: riftLight.plum, mark: riftLight.paper },
+} as const;
+
+export type AppIconId = Exclude<keyof typeof appIconColor, 'muted' | 'fallback'>;
+
+export const appIconSize = { compact: 28, regular: 40, tile: 48, hero: 64, cornerRatio: 0.24, fallbackRatio: 0.55 } as const;
 
 /** Static font instances cut from the approved variable fonts (Android cannot select variable weights). */
 export const font = {

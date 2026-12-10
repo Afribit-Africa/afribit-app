@@ -6450,6 +6450,76 @@ type RootTranslation = {
 			}
 		}
 	}
+	WalletSetup: {
+		/**
+		 * A​f​r​i​b​i​t​ ​a​n​d​ ​B​l​i​n​k​ ​c​a​n​n​o​t​ ​o​p​e​n​ ​i​t​ ​f​o​r​ ​y​o​u​.​ ​B​a​c​k​ ​u​p​ ​y​o​u​r​ ​w​a​l​l​e​t​ ​s​o​ ​y​o​u​ ​c​a​n​ ​g​e​t​ ​i​t​ ​b​a​c​k​ ​i​f​ ​y​o​u​ ​l​o​s​e​ ​t​h​i​s​ ​p​h​o​n​e​.
+		 */
+		beforeYouCreate: string
+		/**
+		 * K​e​e​p​ ​A​f​r​i​b​i​t​ ​o​p​e​n​ ​w​h​i​l​e​ ​y​o​u​r​ ​w​a​l​l​e​t​ ​i​s​ ​b​e​i​n​g​ ​s​e​t​ ​u​p​.
+		 */
+		creatingDetail: string
+		/**
+		 * S​e​t​ ​u​p​ ​y​o​u​r​ ​w​a​l​l​e​t
+		 */
+		welcome: string
+		/**
+		 * C​r​e​a​t​e​ ​a​ ​n​e​w​ ​w​a​l​l​e​t
+		 */
+		create: string
+		/**
+		 * I​ ​a​l​r​e​a​d​y​ ​h​a​v​e​ ​a​ ​w​a​l​l​e​t
+		 */
+		existing: string
+		/**
+		 * C​h​o​o​s​e​ ​h​o​w​ ​t​o​ ​k​e​e​p​ ​y​o​u​r​ ​w​a​l​l​e​t
+		 */
+		choose: string
+		/**
+		 * Y​o​u​ ​k​e​e​p​ ​i​t​ ​y​o​u​r​s​e​l​f
+		 */
+		keepIt: string
+		/**
+		 * O​n​l​y​ ​y​o​u​ ​c​a​n​ ​o​p​e​n​ ​t​h​i​s​ ​w​a​l​l​e​t​.
+		 */
+		onlyYou: string
+		/**
+		 * B​l​i​n​k​ ​k​e​e​p​s​ ​i​t​ ​f​o​r​ ​y​o​u
+		 */
+		blinkKeeps: string
+		/**
+		 * S​i​g​n​ ​i​n​ ​w​i​t​h​ ​y​o​u​r​ ​B​l​i​n​k​ ​a​c​c​o​u​n​t​.
+		 */
+		blinkSignIn: string
+		/**
+		 * R​e​c​o​m​m​e​n​d​e​d
+		 */
+		recommended: string
+		/**
+		 * W​h​e​r​e​ ​i​s​ ​y​o​u​r​ ​w​a​l​l​e​t​?
+		 */
+		restore: string
+		/**
+		 * R​e​c​o​v​e​r​y​ ​w​o​r​d​s​ ​o​r​ ​b​a​c​k​u​p
+		 */
+		restoreWallet: string
+		/**
+		 * U​s​e​ ​y​o​u​r​ ​1​2​ ​w​o​r​d​s​ ​o​r​ ​a​ ​s​a​v​e​d​ ​b​a​c​k​u​p​.
+		 */
+		restoreWalletDetail: string
+		/**
+		 * B​l​i​n​k​ ​a​c​c​o​u​n​t
+		 */
+		blinkAccount: string
+		/**
+		 * P​h​o​n​e​,​ ​e​m​a​i​l​ ​o​r​ ​T​e​l​e​g​r​a​m
+		 */
+		blinkMethods: string
+		/**
+		 * W​a​l​l​e​t​s​ ​y​o​u​ ​k​e​e​p​ ​y​o​u​r​s​e​l​f​ ​a​r​e​ ​t​e​m​p​o​r​a​r​i​l​y​ ​u​n​a​v​a​i​l​a​b​l​e​.
+		 */
+		walletUnavailable: string
+	}
 	GetStartedScreen: {
 		/**
 		 * L​o​g​ ​i​n​ ​/​ ​c​r​e​a​t​e​ ​a​c​c​o​u​n​t
@@ -20924,6 +20994,76 @@ export type TranslationFunctions = {
 				message: () => LocalizedString
 			}
 		}
+	}
+	WalletSetup: {
+		/**
+		 * Afribit and Blink cannot open it for you. Back up your wallet so you can get it back if you lose this phone.
+		 */
+		beforeYouCreate: () => LocalizedString
+		/**
+		 * Keep Afribit open while your wallet is being set up.
+		 */
+		creatingDetail: () => LocalizedString
+		/**
+		 * Set up your wallet
+		 */
+		welcome: () => LocalizedString
+		/**
+		 * Create a new wallet
+		 */
+		create: () => LocalizedString
+		/**
+		 * I already have a wallet
+		 */
+		existing: () => LocalizedString
+		/**
+		 * Choose how to keep your wallet
+		 */
+		choose: () => LocalizedString
+		/**
+		 * You keep it yourself
+		 */
+		keepIt: () => LocalizedString
+		/**
+		 * Only you can open this wallet.
+		 */
+		onlyYou: () => LocalizedString
+		/**
+		 * Blink keeps it for you
+		 */
+		blinkKeeps: () => LocalizedString
+		/**
+		 * Sign in with your Blink account.
+		 */
+		blinkSignIn: () => LocalizedString
+		/**
+		 * Recommended
+		 */
+		recommended: () => LocalizedString
+		/**
+		 * Where is your wallet?
+		 */
+		restore: () => LocalizedString
+		/**
+		 * Recovery words or backup
+		 */
+		restoreWallet: () => LocalizedString
+		/**
+		 * Use your 12 words or a saved backup.
+		 */
+		restoreWalletDetail: () => LocalizedString
+		/**
+		 * Blink account
+		 */
+		blinkAccount: () => LocalizedString
+		/**
+		 * Phone, email or Telegram
+		 */
+		blinkMethods: () => LocalizedString
+		/**
+		 * Wallets you keep yourself are temporarily unavailable.
+		 */
+		walletUnavailable: () => LocalizedString
 	}
 	GetStartedScreen: {
 		/**

@@ -1,4 +1,4 @@
-import { Button, Screen, Text, color, radius, space } from '@afribit/design';
+import { Button, Screen, Text, qrColor, radius, space } from '@afribit/design';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -21,7 +21,7 @@ export default function Qr() {
         {data ? (
           <>
             <View testID="contact-qr" style={styles.card}>
-              <QRCode value={data} size={240} color={color.ink} backgroundColor={color.white} />
+              <QRCode value={data} size={240} color={qrColor.ink} backgroundColor={qrColor.paper} />
             </View>
             {caption ? <Text variant="section" style={styles.caption}>{caption}</Text> : null}
           </>
@@ -34,6 +34,6 @@ export default function Qr() {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.l, paddingHorizontal: space.xl },
-  card: { backgroundColor: color.white, borderRadius: radius.card, padding: space.l },
+  card: { backgroundColor: qrColor.paper, borderRadius: radius.card, padding: space.l },
   caption: { textAlign: 'center' },
 });

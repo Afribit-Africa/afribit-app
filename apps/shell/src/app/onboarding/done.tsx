@@ -1,42 +1,21 @@
 import { Button, Icon, Screen, Text, color, space } from '@afribit/design';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { strings } from '../../i18n';
-import { pendingRoute } from '../../shell/pendingRoute';
 import { useShell } from '../../shell/ShellProvider';
 import { StepDots } from '../../shell/StepDots';
+import { useFinishSetup } from '../../shell/useFinishSetup';
 
+/** The last step after "Skip" on the Wallet step. "Create my wallet" no longer passes through here. */
 export default function Done() {
+  // Kept so an old link with next=wallet still opens the Wallet after setup.
   const { next } = useLocalSearchParams<{ next?: string }>();
-  const { setup, updateSetup, ensureIdentity } = useShell();
+  const { setup } = useShell();
   const t = strings[setup.locale];
-  const [finishing, setFinishing] = useState(false);
-
-  const finish = async () => {
-    if (finishing) return;
-    setFinishing(true);
-    try {
-      // The device key must exist before setup is marked complete. If it cannot be
-      // created, say so and stay here rather than leave without an identity.
-      const identity = await ensureIdentity();
-      if (!identity.ok) {
-        Alert.alert(t.identityKey, t.identityError);
-        return;
-      }
-      // The Wallet step's "Set up" opens the built-in Wallet on top of Home; it replaces a link
-      // kept during onboarding, since the user chose it last.
-      if (next === 'wallet') pendingRoute.put('/app/wallet');
-      // Completing setup turns onboarding into a redirect to Home, which then opens the kept
-      // route, if any.
-      await updateSetup({ completed: true });
-    } finally {
-      setFinishing(false);
-    }
-  };
+  const { finishing, finish } = useFinishSetup();
   return (
-    <Screen footer={<Button testID="done-home" label={t.goHome} busy={finishing} onPress={() => void finish()} />}>
-      <StepDots step={7} />
+    <Screen footer={<Button testID="done-home" label={t.goHome} busy={finishing} onPress={() => void finish({ openWallet: next === 'wallet' })} />}>
+      <StepDots step={8} />
       <View style={styles.hero}>
         <Icon name="checkmark" size={44} tint={color.forest} />
       </View>

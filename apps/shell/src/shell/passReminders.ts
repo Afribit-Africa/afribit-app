@@ -1,6 +1,7 @@
 import type { MeshPass } from '@afribit/kernel';
 import * as Notifications from 'expo-notifications';
 import type { Strings } from '../i18n';
+import { settingsSnapshot } from './settingsCore';
 import { notificationData } from './notificationRoutesCore';
 import {
   planPassReminders,
@@ -37,7 +38,9 @@ export async function refreshPassReminders(passes: readonly MeshPass[], t: Strin
   try {
     const permission = await Notifications.getPermissionsAsync();
     if (!permission.granted) return;
-    await syncPassReminders(expoScheduler(t), planPassReminders(passes, Date.now()));
+    // Profile → Notifications → Passes off: plan nothing, which also cancels what was scheduled.
+    const plan = settingsSnapshot.get().notify.passes ? planPassReminders(passes, Date.now()) : [];
+    await syncPassReminders(expoScheduler(t), plan);
   } catch {
     // Deliberate: the passes screen keeps working even if notifications do not.
   }

@@ -6,7 +6,9 @@ import { radius } from "@app/rne-theme/radius"
 
 /**
  * Cards, inputs, non-pill buttons, banners, toasts and list rows take their corners from
- * `radius.default` (blink-wip#2106). 8 is deprecated and 10 was an undocumented near-miss,
+ * `radius.default` (blink-wip#2106) or the shared `radius.card` and `radius.control`
+ * on Afribit setup screens.
+ * 8 is deprecated and 10 was an undocumented near-miss,
  * so an 8 or 10 corner — a literal, or a simple const that holds one — is allowed only on
  * the pills, tags, badges and one-offs below. Token counts are radius properties, not
  * string mentions, so a comment or an unused `radius.default` does not satisfy them.
@@ -51,7 +53,7 @@ const radiusMember = (expr: ts.PropertyAccessExpression): Binding => {
   if (!ts.isIdentifier(expr.expression) || expr.expression.text !== "radius") {
     return "other"
   }
-  if (expr.name.text === "default") return "token"
+  if (["default", "card", "control"].includes(expr.name.text)) return "token"
   if (expr.name.text === "popup") return "popup"
   return "other"
 }
@@ -241,7 +243,6 @@ const TOKEN_CORNERS: Record<string, number> = {
   "app/screens/email-login-screen/email-login-initiate.tsx": 1,
   "app/screens/email-registration-screen/email-registration-initiate.tsx": 1,
   "app/screens/galoy-address-screen/address-component.tsx": 1,
-  "app/screens/home-screen/home-screen.tsx": 3,
   "app/screens/lightning-address-screen/set-lightning-address-screen.tsx": 1,
   "app/screens/people-screen/contacts/all-contacts.tsx": 1,
   "app/screens/people-screen/contacts/contact-transactions.tsx": 4,

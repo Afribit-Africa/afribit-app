@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react"
 import { Animated, View, type ViewStyle } from "react-native"
 
 import { makeStyles } from "@rn-vui/themed"
+import { color, radius as designRadius, space } from "@afribit/design"
 
 import { radius } from "@app/rne-theme/radius"
 import { CheckboxRow } from "@app/components/checkbox-row"
@@ -12,6 +13,7 @@ type Props = {
   labels: readonly string[]
   testIdPrefix: string
   onAllCheckedChange: (areAllChecked: boolean) => void
+  tone?: "ink"
 }
 
 /**
@@ -24,6 +26,7 @@ export const RevealedCheckboxList: React.FC<Props> = ({
   labels,
   testIdPrefix,
   onAllCheckedChange,
+  tone,
 }) => {
   const styles = useStyles()
   const [checks, setChecks] = useState<readonly boolean[]>(() => labels.map(() => false))
@@ -48,11 +51,12 @@ export const RevealedCheckboxList: React.FC<Props> = ({
     setChecks((prev) => prev.map((checked, i) => (i === index ? !checked : checked)))
 
   return (
-    <View style={styles.list}>
+    <View style={tone === "ink" ? styles.inkList : styles.list}>
       {labels.map((label, index) =>
         index < revealedCount ? (
-          <RevealingCard key={index} style={styles.card}>
+          <RevealingCard key={index} style={tone === "ink" ? styles.inkCard : styles.card}>
             <CheckboxRow
+              tone={tone}
               label={label}
               isChecked={checks[index]}
               onPress={() => toggle(index)}
@@ -92,5 +96,11 @@ const useStyles = makeStyles(({ colors }) => ({
     borderRadius: radius.default,
     paddingVertical: 10,
     paddingHorizontal: 14,
+  },
+  inkList: { gap: space.m },
+  inkCard: {
+    backgroundColor: color.paperShade,
+    borderRadius: designRadius.card,
+    padding: space.m,
   },
 }))

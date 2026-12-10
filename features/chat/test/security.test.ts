@@ -52,9 +52,9 @@ describe('encrypted outbox', () => {
     await queue.wipe(); expect(f.values.size).toBe(0); await expect(queue.enqueue('r', 'after wipe')).rejects.toThrow('signed-out');
   });
   it('rejects corrupt ciphertext without clearing it or sending garbage', async () => {
-    const f = encryptedFixture(); f.values.set('outbox.v1', 'corrupt');
+    const f = encryptedFixture(); f.values.set('outbox_v1', 'corrupt');
     await expect(new EncryptedOutbox(f.store, f.crypto, 'i').pending()).rejects.toThrow('outbox-unreadable');
-    expect(f.values.get('outbox.v1')).toBe('corrupt');
+    expect(f.values.get('outbox_v1')).toBe('corrupt');
   });
   it('keeps provisional directory and media policy restrictive', () => {
     expect(CHAT_POLICY.directoryDefault).toBe(false);

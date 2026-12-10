@@ -40,7 +40,7 @@ export default function NotificationsStep() {
         </>
       }
     >
-      <StepDots step={4} />
+      <StepDots step={5} />
       <View style={styles.hero}>
         <Icon name="notifications-outline" size={40} tint={color.ink} />
       </View>

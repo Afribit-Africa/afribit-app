@@ -1,3 +1,5 @@
+import { palette } from "@afribit/design/src/tokens"
+
 // Design tokens are named by purpose, not appearance.
 // The semantic palettes below are the single source of truth for every color value.
 // The legacy names at the bottom are deprecated aliases that reference the semantic
@@ -34,40 +36,25 @@ const scrim = "rgba(0, 0, 0, 0.5)"
 
 const lightSemantic = {
   ...lightStatic,
-
   transparent: "rgba(0, 0, 0, 0)",
-
-  backgroundDefault: "#FFFFFF",
-  textOnBackground: "#111312",
-
-  textPrimary: "#111312",
-  textSecondary: "#2E332F",
-  textMuted: "#626963", // 3.33:1 on backgroundDefault — secondary labels only
-  textDisabled: "#6F7771",
-
-  neutral: "#E0E4E0",
-
-  // Field fills darkened by design ruling (Nov 2026) to improve contrast
-  // against backgroundDefault; surfaceStatic stays lighter than surfaceInteractive.
-  surfaceInteractive: "#EDF0ED", // tappable surface, at rest
-  // Darkened with surfaceInteractive (design ruling, Nov 2026) to keep the old
-  // #F2F2F4 → #E7E7E7 step of 1.1:1. Pressed and focused fills share it.
-  surfacePressed: "#DFE3DF", // surfaceInteractive while held — transient only
-  surfaceStatic: "#F7F8F7", // cannot be tapped, ever — cards, banners, read-only
-
-  accent: "#146B3A",
-
-  error: "#B42318",
-  errorBackground: "#FBEDEC",
-
-  warning: "#8A5400",
-
-  loaderForeground: "#E8ECE8",
-  loaderBackground: "#F2F4F2",
-
+  backgroundDefault: palette.surface,
+  textOnBackground: palette.text,
+  textPrimary: palette.text,
+  textSecondary: palette.textMuted,
+  textMuted: palette.textMuted,
+  textDisabled: palette.textMuted,
+  neutral: palette.divider,
+  surfaceInteractive: palette.surfaceInteractive,
+  surfacePressed: palette.surfacePressed,
+  surfaceStatic: palette.surfaceQuiet,
+  accent: palette.accent,
+  error: palette.danger,
+  errorBackground: palette.dangerTint,
+  warning: palette.warning,
+  loaderForeground: palette.divider,
+  loaderBackground: palette.surfaceQuiet,
   backdrop: "rgba(0, 0, 0, 0.06)",
   backdropStrong: "rgba(0, 0, 0, 0.12)",
-
   scrim,
 }
 

@@ -1,4 +1,4 @@
-import type { CapabilityIntent, CapabilityOutcome } from '@afribit/feature-sdk';
+import { reusableReceiveAddress, type CapabilityIntent, type CapabilityOutcome } from '@afribit/feature-sdk';
 import { INTENT_ROUTES } from './capabilities';
 import type { Registry } from './registry';
 
@@ -57,6 +57,15 @@ const MAX_KES = 1_000_000;
 const CONTACT_VERIFICATIONS = new Set(['verified', 'unverified', 'changed-device']);
 /** Intents that prompt the user to move or request money; they share one per-caller limit. */
 const PAYMENT_PROMPTS: ReadonlySet<string> = new Set(['wallet.preparePayment', 'wallet.payContact', 'wallet.createRequest']);
+/**
+ * The data a completed outcome may carry, by intent. Anything else is refused, so a handler
+ * cannot hand one feature another's credential or a photo through an unrelated request.
+ */
+const DATA_KINDS: Readonly<Partial<Record<CapabilityIntent['kind'], readonly string[]>>> = {
+  'identity.authorizeRequest': ['identity.authorization'],
+  'media.taskPhoto': ['media.photo', 'media.photoData'],
+  'fund.passkey': ['fund.assertion'],
+};
 /** Control characters (including newlines and tabs) and Unicode line separators. */
 const CONTROL_OR_LINEBREAK = /[\u0000-\u001F\u007F\u2028\u2029]/;
 const SERVICE_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -158,8 +167,26 @@ export function parseIntent(raw: unknown): CapabilityIntent | null {
         && typeof o.section === 'string' && MESH_SECTIONS.has(o.section)
         ? { kind: 'shell.openMesh', section: o.section as 'settings' | 'identity' | 'packages' }
         : null;
+    case 'identity.authorizeRequest':
+      return exactKeys(o, ['kind', 'url', 'method', 'body']) && typeof o.url === 'string'
+        && o.url.length <= 2048 && o.method === 'POST' && typeof o.body === 'string' && o.body.length <= 16384
+        ? { kind: 'identity.authorizeRequest', url: o.url, method: o.method, body: o.body }
+        : null;
+    case 'media.taskPhoto':
+      if (o.action === 'capture' && exactKeys(o, ['kind', 'action'])) return { kind: 'media.taskPhoto', action: 'capture' };
+      return (o.action === 'read' || o.action === 'remove') && exactKeys(o, ['kind', 'action', 'id'])
+        && typeof o.id === 'string' && /^[a-f0-9-]{36}$/.test(o.id)
+        ? { kind: 'media.taskPhoto', action: o.action, id: o.id } : null;
+    case 'fund.passkey':
+      return exactKeys(o, ['kind', 'challenge']) && typeof o.challenge === 'string' && /^[A-Za-z0-9_-]{43}$/.test(o.challenge)
+        ? { kind: 'fund.passkey', challenge: o.challenge } : null;
+    case 'fund.openWebsite':
+      if (exactKeys(o, ['kind'])) return { kind: 'fund.openWebsite' };
+      return exactKeys(o, ['kind', 'page']) && o.page === 'link' ? { kind: 'fund.openWebsite', page: 'link' } : null;
     case 'profile.read':
       return exactKeys(o, ['kind']) ? { kind: 'profile.read' } : null;
+    case 'wallet.contactAddress':
+      return exactKeys(o, ['kind']) ? { kind: 'wallet.contactAddress' } : null;
     case 'notify.local':
       return exactKeys(o, ['kind', 'title', 'body'])
         && typeof o.title === 'string' && o.title.length >= 1 && o.title.length <= MAX_NOTIFY_TITLE
@@ -245,6 +272,17 @@ export function createBroker(options: BrokerOptions): Broker {
                 return { requestId, status: 'failed', code: 'bad-profile' };
               }
               return { requestId, status: 'profile', profile: { nickname, npub } };
+            }
+            // An address is rebuilt the same way, and only a reusable receive address passes.
+            if (outcome.status === 'address') {
+              const address = reusableReceiveAddress((outcome as { address?: unknown }).address);
+              return address ? { requestId, status: 'address', address } : { requestId, status: 'failed', code: 'bad-address' };
+            }
+            if (outcome.status === 'completed' && outcome.data !== undefined) {
+              const kind = (outcome.data as { kind?: unknown } | null)?.kind;
+              if (typeof kind !== 'string' || !DATA_KINDS[intent.kind]?.includes(kind)) {
+                return { requestId, status: 'failed', code: 'bad-data' };
+              }
             }
             // The outcome is always correlated to the host's request id.
             return { ...outcome, requestId };

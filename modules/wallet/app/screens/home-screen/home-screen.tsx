@@ -1,25 +1,22 @@
 import * as React from "react"
 import { useCallback, useMemo } from "react"
-import { RefreshControl, View, Alert, Pressable } from "react-native"
+import { RefreshControl, View, Alert } from "react-native"
 import { gql } from "@apollo/client"
 import Modal from "react-native-modal"
 import { useNavigation, useIsFocused, useFocusEffect } from "@react-navigation/native"
 import { NativeStackNavigationProp } from "@react-navigation/native-stack"
-import { Text, makeStyles, useTheme } from "@rn-vui/themed"
+import { Text, ThemeProvider, makeStyles } from "@rn-vui/themed"
 import { ScrollView, TouchableWithoutFeedback } from "react-native-gesture-handler"
 
-import { radius } from "@app/rne-theme/radius"
+import theme from "@app/rne-theme/theme"
+import { payColors } from "@app/rne-theme/afribit-pay"
+import { spacing } from "@app/rne-theme/tokens"
 import { AppUpdate } from "@app/components/app-update/app-update"
 import { GaloyErrorBox } from "@app/components/atomic/galoy-error-box"
-import { GaloyIcon, icons } from "@app/components/atomic/galoy-icon"
+import { GaloyIcon } from "@app/components/atomic/galoy-icon"
 import { GaloyIconButton } from "@app/components/atomic/galoy-icon-button"
 import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
 import { DisabledFeature } from "@app/components/disabled-feature"
-import {
-  HEADER_ICON_BUTTON_TOUCH_PADDING,
-  HEADER_ICON_TOUCH_SIZE,
-  headerIconButtonTouchPaddingAbove,
-} from "@app/components/header-no-glass"
 import { BulletinsCard } from "@app/components/notifications/bulletins"
 import { SetDefaultAccountModal } from "@app/components/set-default-account-modal"
 import { StableSatsModal } from "@app/components/stablesats-modal"
@@ -27,7 +24,6 @@ import { DollarBalanceRestrictionModal } from "@app/components/dollar-balance-re
 import { UsdConvertToBtcModal } from "@app/components/usd-convert-to-btc-modal"
 import WalletOverview from "@app/components/wallet-overview/wallet-overview"
 import {
-  BalanceHeader,
   usePendingReceiveAmount,
   useTotalBalance,
 } from "@app/components/balance-header"
@@ -37,7 +33,6 @@ import { usePriceConversion } from "@app/hooks/use-price-conversion"
 import { toBtcMoneyAmount, toUsdMoneyAmount } from "@app/types/amounts"
 import { StableTokenConvertToBtcModal } from "@app/screens/conversion-flow/stable-token-convert-to-btc-modal"
 import { TrialAccountLimitsModal } from "@app/components/upgrade-account-modal"
-import SlideUpHandle from "@app/components/slide-up-handle"
 import { Screen } from "@app/components/screen"
 import {
   UnseenTxAmountBadge,
@@ -59,7 +54,8 @@ import { useHideAmount } from "@app/graphql/hide-amount-context"
 import { useIsAuthed } from "@app/graphql/is-authed-context"
 import { useActiveWallet } from "@app/hooks/use-active-wallet"
 import { useAccountRegistry } from "@app/hooks/use-account-registry"
-import { staticSurface } from "@app/rne-theme/surfaces"
+import { useSelfCustodialTransactionFragments } from "@app/self-custodial/hooks/use-self-custodial-transaction-fragments"
+import { NO_TRANSACTIONS, TransactionStatus } from "@app/types/transaction"
 import { useDefaultAccountModalShown } from "@app/hooks/use-default-account-modal-shown"
 import {
   useDollarBalanceGate,
@@ -93,6 +89,7 @@ import { useTwoFactorSessionPrompt } from "@app/screens/home-screen/hooks/use-tw
 import { getErrorMessages } from "@app/graphql/utils"
 import { AccountBalance, getBtcWallet, getUsdWallet } from "@app/graphql/wallets-utils"
 import { useI18nContext } from "@app/i18n/i18n-react"
+import { payCopy } from "@app/i18n/afribit-pay"
 import { UnclaimedDepositBanner } from "@app/components/unclaimed-deposit-banner"
 import { testProps } from "@app/utils/testProps"
 import { isIos } from "@app/utils/helper"
@@ -110,16 +107,18 @@ import {
 import { GateReason } from "@app/types/account"
 import { AccountType } from "@app/types/wallet"
 import { useLevel } from "@app/graphql/level-context"
+import { PayRow } from "../afribit-pay/pay-ui"
+import { PayActivity, PayHomeActions, PayHomeBalance, PayHomeHeader } from "./pay-home"
 
 const TransactionCountToTriggerSetDefaultAccountModal = 1
 const UPGRADE_MODAL_INITIAL_DELAY_MS = 1500
 /** Floor for conversions without a pool minimum (custodial intraledger always,
  *  self-custodial when the SDK reports none): any positive cent converts. */
 const ANY_POSITIVE_CENT_MINIMUM = 1
-/** The SlideUpHandle floats over the bottom 97pt of the scroll view (82pt touch
- *  area anchored 15pt up); content needs at least that much bottom padding for
- *  the last bulletin to be readable at max scroll. */
-const SCROLL_BOTTOM_CLEARANCE = 100
+const RECENT_ACTIVITY_LIMIT = 4
+/** Home paints Rift Light, so every themed child (banners, cards, modals) must use the light palette
+ *  even when the phone is in dark mode. */
+const payHomeTheme = { ...theme, mode: "light" as const }
 
 gql`
   query homeAuthed {
@@ -216,11 +215,14 @@ gql`
 const BULLETINS_PAGE_SIZE = 10
 
 // eslint-disable-next-line max-statements, max-lines-per-function -- HomeScreen orchestrates the entire home; splitting solely to meet the statement and line caps would fragment cohesive setup without improving readability
-export const HomeScreen: React.FC = () => {
+export const HomeScreen: React.FC = () => (
+  <ThemeProvider theme={payHomeTheme}>
+    <HomeContent />
+  </ThemeProvider>
+)
+
+const HomeContent: React.FC = () => {
   const styles = useStyles()
-  const {
-    theme: { colors },
-  } = useTheme()
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
   const { balanceLimitToTriggerUpgradeModal, upgradeModalCooldownDays } =
     useRemoteConfig()
@@ -265,7 +267,7 @@ export const HomeScreen: React.FC = () => {
     isSessionStartPending: isTwoFactorStartPending,
     registerDismissal: registerTwoFactorDismissal,
   } = useTwoFactorEnforcement()
-  const { LL } = useI18nContext()
+  const { LL, locale } = useI18nContext()
   const {
     appConfig: {
       galoyInstance: { id: galoyInstanceId },
@@ -373,15 +375,37 @@ export const HomeScreen: React.FC = () => {
 
   const isShowingSats = showStableBalanceToggle && balanceMode === BalanceMode.Btc
 
-  const formattedBalance = isShowingSats
-    ? formatMoneyAmount({ moneyAmount: toBtcMoneyAmount(satsBalance) })
+  const showSatsPrimary = !showStableBalanceToggle || isShowingSats || isSatsOnly
+  const primaryBalance = showSatsPrimary
+    ? formatMoneyAmount({
+        moneyAmount: toBtcMoneyAmount(satsBalance),
+        noSymbol: true,
+        noSuffix: true,
+      })
     : defaultFormattedBalance
+  const secondaryBalance = showSatsPrimary && !isSatsOnly
+    ? `≈ ${defaultFormattedBalance}`
+    : undefined
 
   const accountId = dataAuthed?.me?.defaultAccount?.id
   const levelAccount = dataAuthed?.me?.defaultAccount?.level
   const pendingIncomingTransactions =
     dataAuthed?.me?.defaultAccount?.pendingIncomingTransactions
   const transactionsEdges = dataAuthed?.me?.defaultAccount?.transactions?.edges
+  const recentSelfCustodial = useMemo(
+    () => isSelfCustodial
+      ? selfCustodialAllTransactions
+          .filter((tx) => tx.status !== TransactionStatus.Failed)
+          .slice(0, RECENT_ACTIVITY_LIMIT)
+      : NO_TRANSACTIONS,
+    [isSelfCustodial, selfCustodialAllTransactions],
+  )
+  const selfCustodialActivity = useSelfCustodialTransactionFragments(recentSelfCustodial)
+  const recentActivity = isSelfCustodial ? selfCustodialActivity : [
+    ...(pendingIncomingTransactions ?? []),
+    ...(transactionsEdges?.flatMap((edge) => edge?.node ? [edge.node] : []) ?? []),
+  ].filter((tx, index, list) => list.findIndex(({ id }) => id === tx.id) === index)
+    .slice(0, RECENT_ACTIVITY_LIMIT)
 
   /** Fetched once here and shared with the UnclaimedDepositBanner below, so the
    *  pending row and that banner can never disagree about the same deposits. */
@@ -768,35 +792,6 @@ export const HomeScreen: React.FC = () => {
     | "sendBitcoinDestination"
     | "receiveBitcoin"
     | "conversionDetails"
-  type IconNamesType = keyof typeof icons
-
-  type HomeButton = {
-    title: string
-    target: Target
-    icon: IconNamesType
-    disabled?: boolean
-    onDisabledPress?: () => void
-  }
-
-  const buttons: HomeButton[] = [
-    {
-      title: LL.HomeScreen.receive(),
-      target: "receiveBitcoin",
-      icon: "receive",
-      disabled: receiveBlocked.isBlocked,
-      onDisabledPress: receiveBlocked.onDisabledPress,
-    },
-    {
-      title: LL.HomeScreen.send(),
-      target: "sendBitcoinDestination",
-      icon: "send",
-    },
-    {
-      title: LL.HomeScreen.scan(),
-      target: "scanningQRCode",
-      icon: "qr-code",
-    },
-  ]
 
   const passesIosGate =
     isSelfCustodial ||
@@ -826,16 +821,6 @@ export const HomeScreen: React.FC = () => {
   const shouldShowTransferButton =
     passesIosGate && !isTransferRegionPending && (!isTransferGated || isTransferDisabled)
 
-  if (shouldShowTransferButton) {
-    buttons.unshift({
-      title: LL.ConversionDetailsScreen.transfer(),
-      target: "conversionDetails",
-      icon: "transfer",
-      disabled: isTransferDisabled,
-      onDisabledPress: onTransferDisabledPress,
-    })
-  }
-
   const AccountCreationNeededModal = (
     <Modal
       style={styles.modal}
@@ -854,7 +839,7 @@ export const HomeScreen: React.FC = () => {
         <GaloyIcon
           name="minus"
           size={64}
-          color={colors.textDisabled}
+          color={payColors.muted}
           style={styles.icon}
         />
         <Text type="h1">{LL.common.needWallet()}</Text>
@@ -869,12 +854,8 @@ export const HomeScreen: React.FC = () => {
     </Modal>
   )
 
-  const handleSwitchPress = () => {
-    navigation.navigate("profileScreen")
-  }
-
   return (
-    <Screen headerShown={false} edges={["top", "left", "right"]}>
+    <Screen headerShown={false} edges={["top", "left", "right"]} backgroundColor={payColors.background} statusBar="dark-content">
       {AccountCreationNeededModal}
       <StableSatsModal
         isVisible={isStablesatModalVisible}
@@ -918,59 +899,6 @@ export const HomeScreen: React.FC = () => {
         deadlineTimestamp={migrateNowPrompt.deadlineTimestamp}
         timezone={migrateNowPrompt.timezone}
       />
-      <View {...testProps("home-header")} style={styles.balanceContainer}>
-        <View {...testProps("home-header-row")} style={styles.header}>
-          <View style={styles.headerSideSpacer} />
-          <View style={styles.headerTitle}>
-            {!loading && usernameTitle && (
-              <Pressable onPress={canSwitchAccount ? handleSwitchPress : null}>
-                <View style={styles.profileContainer}>
-                  <Text {...testProps("home-username")} type="p2">
-                    {usernameTitle}
-                  </Text>
-                  {canSwitchAccount && <GaloyIcon name={"caret-down"} size={18} />}
-                </View>
-              </Pressable>
-            )}
-          </View>
-          <GaloyIconButton
-            {...testProps("home-settings-button")}
-            onPress={() => navigation.navigate("settings")}
-            size={"medium"}
-            name="menu"
-            iconOnly={true}
-            weight="bold"
-            touchPadding={headerIconButtonTouchPaddingAbove}
-          />
-        </View>
-      </View>
-      <BalanceHeader
-        loading={isTotalBalanceLoading}
-        formattedBalance={formattedBalance}
-        showStableBalanceToggle={showStableBalanceToggle}
-        mode={balanceMode}
-        onModeChange={toggleBalanceMode}
-        isSatsOnly={isSatsOnly}
-      />
-      <View style={styles.badgeSlot}>
-        {badgeSlotContent === "unseen" ? (
-          <UnseenTxAmountBadge
-            key={latestUnseenTxId}
-            amountText={unseenAmountText ?? ""}
-            visible={showUnseenBadge}
-            onPress={handleUnseenBadgePress}
-            isOutgoing={isOutgoing}
-          />
-        ) : badgeSlotContent === "pending" && pendingReceiveAmountText ? (
-          <PendingAmountBadge
-            amountText={`+${pendingReceiveAmountText}`}
-            onPress={openUnclaimedDepositsOnPress}
-            accessibilityLabel={LL.HomeScreen.pendingReceiveBadge({
-              amount: pendingReceiveAmountText,
-            })}
-          />
-        ) : null}
-      </View>
       <ScrollView
         {...testProps("home-screen")}
         contentContainerStyle={styles.scrollViewContainer}
@@ -978,11 +906,73 @@ export const HomeScreen: React.FC = () => {
           <RefreshControl
             refreshing={isPullRefreshing}
             onRefresh={handlePullToRefresh}
-            colors={[colors.accent]}
-            tintColor={colors.accent}
+            colors={[payColors.accent]}
+            tintColor={payColors.accent}
           />
         }
       >
+        <PayHomeHeader
+          name={usernameTitle}
+          canSwitch={canSwitchAccount}
+          onAccount={() => {
+            if (canSwitchAccount) navigation.navigate("profileScreen")
+            else navigation.navigate("settings")
+          }}
+        />
+        <PayHomeBalance
+          loading={isTotalBalanceLoading}
+          primary={primaryBalance}
+          unit={showSatsPrimary ? LL.common.sats() : undefined}
+          secondary={secondaryBalance}
+          isSatsOnly={isSatsOnly}
+          mode={balanceMode}
+          onToggleMode={showStableBalanceToggle ? toggleBalanceMode : undefined}
+        />
+        {badgeSlotContent ? (
+        <View style={styles.badgeSlot}>
+          {badgeSlotContent === "unseen" ? (
+            <UnseenTxAmountBadge
+              key={latestUnseenTxId}
+              amountText={unseenAmountText ?? ""}
+              visible={showUnseenBadge}
+              onPress={handleUnseenBadgePress}
+              isOutgoing={isOutgoing}
+            />
+          ) : badgeSlotContent === "pending" && pendingReceiveAmountText ? (
+            <PendingAmountBadge
+              amountText={`+${pendingReceiveAmountText}`}
+              onPress={openUnclaimedDepositsOnPress}
+              accessibilityLabel={LL.HomeScreen.pendingReceiveBadge({
+                amount: pendingReceiveAmountText,
+              })}
+            />
+          ) : null}
+        </View>
+        ) : null}
+        <PayHomeActions
+          key={activeAccount?.id ?? accountId}
+          accountId={activeAccount?.id ?? accountId}
+          canSend={isAuthed || isSelfCustodial}
+          onSend={() => onMenuClick("sendBitcoinDestination")}
+          onScan={() => onMenuClick("scanningQRCode")}
+          onReceive={() => onMenuClick("receiveBitcoin")}
+          receiveDisabled={receiveBlocked.isBlocked}
+          onReceiveDisabled={receiveBlocked.onDisabledPress}
+          onSetAddress={() => {
+            if (isSelfCustodial) navigation.navigate("settings")
+            else navigation.navigate("setLightningAddress", { onboarding: false })
+          }}
+        />
+        {homeErrorMessage && <GaloyErrorBox errorMessage={homeErrorMessage} />}
+        {isSelfCustodial && <UnclaimedDepositBanner deposits={deposits} />}
+        <NetworkStatusBanner />
+        {shouldShowBanner && <BackupNudgeBanner onDismiss={dismissBanner} />}
+        <PayActivity
+          transactions={recentActivity}
+          loading={queryLoading}
+          onSeeAll={() => navigation.navigate("transactionHistory")}
+          onOpen={(txid) => navigation.navigate("transactionDetail", { txid })}
+        />
         <WalletOverview
           loading={loading}
           setIsStablesatModalVisible={setIsStablesatModalVisible}
@@ -991,32 +981,20 @@ export const HomeScreen: React.FC = () => {
           showBtcNotification={isOutgoing ? false : hasUnseenBtcTx}
           showUsdNotification={isOutgoing ? false : hasUnseenUsdTx}
         />
-        {homeErrorMessage && <GaloyErrorBox errorMessage={homeErrorMessage} />}
-        <View style={styles.listItemsContainer}>
-          {buttons.map((item) => (
-            <React.Fragment key={item.icon}>
-              {item.icon === "qr-code" && <View style={styles.actionsSeparator} />}
-              <View style={styles.button}>
-                <DisabledFeature
-                  disabled={Boolean(item.disabled)}
-                  onDisabledPress={item.onDisabledPress}
-                  accessibilityLabel={item.title}
-                >
-                  <GaloyIconButton
-                    name={item.icon}
-                    size="large"
-                    weight="regular"
-                    text={item.title}
-                    onPress={() => onMenuClick(item.target)}
-                  />
-                </DisabledFeature>
-              </View>
-            </React.Fragment>
-          ))}
-        </View>
-        {isSelfCustodial && <UnclaimedDepositBanner deposits={deposits} />}
-        <NetworkStatusBanner />
-        {shouldShowBanner && <BackupNudgeBanner onDismiss={dismissBanner} />}
+        {shouldShowTransferButton && (
+          <DisabledFeature disabled={isTransferDisabled} onDisabledPress={onTransferDisabledPress}
+            accessibilityLabel={LL.ConversionDetailsScreen.transfer()}>
+            <GaloyIconButton
+              name="transfer"
+              size="large"
+              text={LL.ConversionDetailsScreen.transfer()}
+              onPress={() => onMenuClick("conversionDetails")}
+            />
+          </DisabledFeature>
+        )}
+        {canSwitchAccount && (
+          <PayRow label={payCopy(locale).settings} onPress={() => navigation.navigate("settings")} testID="home-settings-button" />
+        )}
         {shouldShowTwoFactorNudgeCard && <TwoFactorNudgeCard />}
         {twoFactorReminderReason && (
           <TwoFactorReminderBulletin reason={twoFactorReminderReason} />
@@ -1047,10 +1025,6 @@ export const HomeScreen: React.FC = () => {
           }}
         />
       </ScrollView>
-      <SlideUpHandle
-        bottomOffset={15}
-        onAction={() => navigation.navigate("transactionHistory")}
-      />
       <BackupNudgeModal isVisible={shouldShowModal && isFocused} onClose={dismissModal} />
       <TwoFactorSessionModal
         isVisible={isTwoFactorModalVisible}
@@ -1063,32 +1037,18 @@ export const HomeScreen: React.FC = () => {
 
 const useStyles = makeStyles(({ colors }) => ({
   scrollViewContainer: {
-    paddingHorizontal: 20,
-    paddingBottom: SCROLL_BOTTOM_CLEARANCE,
-    rowGap: 20,
-  },
-  listItemsContainer: {
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    borderRadius: radius.default,
-    // The band itself isn't a press target; only the icon buttons on it are.
-    ...staticSurface(colors),
-    display: "flex",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    columnGap: 12,
-  },
-  noTransaction: {
-    alignItems: "center",
-  },
-  icon: {
-    height: 34,
-    top: -22,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxxl,
+    rowGap: spacing.xl,
   },
   modal: {
     marginBottom: 0,
     marginHorizontal: 0,
+  },
+  icon: {
+    height: 34,
+    top: -22,
   },
   flex: {
     flex: 1,
@@ -1107,60 +1067,6 @@ const useStyles = makeStyles(({ colors }) => ({
   openWalletContainer: {
     alignSelf: "stretch",
     marginTop: 20,
-  },
-  recentTransaction: {
-    display: "flex",
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    columnGap: 10,
-    backgroundColor: colors.surfaceInteractive,
-    borderTopLeftRadius: radius.default,
-    borderTopRightRadius: radius.default,
-    borderColor: colors.surfaceInteractive,
-    borderBottomWidth: 2,
-    paddingVertical: 14,
-  },
-  button: {
-    maxWidth: "25%",
-    flexGrow: 1,
-    alignItems: "center",
-  },
-  // The price and menu touch boxes grow 7dp up and sideways into the row's margins (no
-  // room is free below them). The icons stay 13dp down (6 + 0 + 7) and the balance at 47dp.
-  balanceContainer: {
-    marginTop: 6,
-    flexDirection: "column",
-    minHeight: 40,
-  },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginHorizontal: 20 - HEADER_ICON_BUTTON_TOUCH_PADDING,
-    marginTop: 0,
-  },
-  // Holds the left slot open so the username stays centred between the edges.
-  headerSideSpacer: {
-    width: HEADER_ICON_TOUCH_SIZE,
-  },
-  // Matches the padding above the icons, so the username stays centred on them.
-  headerTitle: {
-    paddingTop: HEADER_ICON_BUTTON_TOUCH_PADDING,
-  },
-  error: {
-    alignSelf: "center",
-    color: colors.error,
-  },
-  profileContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  actionsSeparator: {
-    width: 1,
-    alignSelf: "stretch",
-    backgroundColor: colors.neutral,
   },
   badgeSlot: {
     // minHeight, not height: at 20pt x the 1.4 font cap the badge's line box

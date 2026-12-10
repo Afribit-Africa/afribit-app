@@ -46,6 +46,7 @@ import TypesafeI18n from "./i18n/i18n-react"
 import { loadLocale } from "./i18n/i18n-util.sync"
 import "./i18n/mapping"
 import { AppStateWrapper } from "./navigation/app-state"
+import { ContactAddressReportMount } from "./navigation/contact-address-report-mount"
 import { NavigationContainerWrapper } from "./navigation/navigation-container-wrapper"
 import { RootStack } from "./navigation/root-navigator"
 import { MigrationBlockerProvider } from "./screens/account-migration/hooks/use-migration-blocker"
@@ -108,6 +109,7 @@ export const App = () => (
                                                 <PushNotificationComponent />
                                                 <AutoConvertListenerMount />
                                                 <AccountModeSyncMount />
+                                                <ContactAddressReportMount />
                                                 <TelemetryContextMount />
                                                 <DisplayCurrencyFromRegionMount />
                                                 <RecoveryBundleListenerMount />

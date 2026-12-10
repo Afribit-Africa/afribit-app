@@ -1,12 +1,10 @@
 import React, { useEffect, useLayoutEffect } from "react"
-import { ScrollView, View } from "react-native"
+import { StyleSheet, View } from "react-native"
 
-import { makeStyles, Text } from "@rn-vui/themed"
+import { Button, Screen, Text, radius, space, touchTarget } from "@afribit/design"
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native"
 import { NativeStackNavigationProp } from "@react-navigation/native-stack"
 
-import { radius } from "@app/rne-theme/radius"
-import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
 import { GaloyTertiaryButton } from "@app/components/atomic/galoy-tertiary-button"
 import {
   HEADER_ICON_TOUCH_SIZE,
@@ -14,7 +12,6 @@ import {
   noHeaderRight,
 } from "@app/components/header-no-glass"
 import { WarningCard } from "@app/components/warning-card"
-import { Screen } from "@app/components/screen"
 import { ScreenSecurityGate } from "@app/components/screen-security-gate"
 import { SensitiveActionGate } from "@app/components/sensitive-action-gate"
 import { SparkCompatibleInfo } from "@app/components/spark-compatible-info"
@@ -46,7 +43,6 @@ const BackupPhraseContent: React.FC<BackupPhraseContentProps> = ({
   getCountdownDeadline,
 }) => {
   const { LL } = useI18nContext()
-  const styles = useStyles()
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
 
   const {
@@ -79,18 +75,27 @@ const BackupPhraseContent: React.FC<BackupPhraseContentProps> = ({
      *  gate would hide the phrase while leaving Copy live in the header, one tap
      *  away from the clipboard, exactly while the guard is off. */
     return () => navigation.setOptions(noHeaderRight)
-  }, [navigation, copyLabel, handleCopy, styles])
+  }, [navigation, copyLabel, handleCopy])
 
   const renderWord = (word: string, index: number) => (
     <View key={index} style={styles.wordRow}>
-      <Text style={styles.wordNumber}>{`${offset + index + 1}.  `}</Text>
-      <Text style={styles.wordText}>{word}</Text>
+      <Text variant="supporting" tone="muted">{`${offset + index + 1}.`}</Text>
+      <Text variant="body">{word}</Text>
     </View>
   )
 
   return (
-    <Screen preset="fixed">
-      <ScrollView contentContainerStyle={styles.content}>
+    <Screen
+      edges={["bottom"]}
+      footer={
+        <Button
+          label={buttonTitle}
+          disabled={isButtonDisabled}
+          onPress={handleContinue}
+          testID="backup-phrase-continue"
+        />
+      }
+    >
         <WarningCard title={LL.BackupScreen.ManualBackup.Phrase.doNotShareWarning()} />
 
         <View style={styles.seedWords}>
@@ -109,16 +114,6 @@ const BackupPhraseContent: React.FC<BackupPhraseContentProps> = ({
         </View>
 
         <SparkCompatibleInfo />
-      </ScrollView>
-
-      <View style={styles.buttonsContainer}>
-        <GaloyPrimaryButton
-          title={buttonTitle}
-          disabled={isButtonDisabled}
-          onPress={handleContinue}
-          {...testProps("backup-phrase-continue")}
-        />
-      </View>
     </Screen>
   )
 }
@@ -168,51 +163,29 @@ export const BackupPhraseScreen: React.FC = () => {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  content: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 20,
-    gap: 20,
-  },
+const styles = StyleSheet.create({
   // The header touch box. `hitSlop` can't reach past the native header item, so the
   // box itself grows, its text kept against the right edge where it was.
   headerButton: {
-    marginRight: 16,
+    marginRight: space.l,
     minWidth: HEADER_ICON_TOUCH_SIZE,
     minHeight: HEADER_ICON_TOUCH_SIZE,
     alignItems: "flex-end",
     justifyContent: "center",
   },
-  seedWords: {
-    gap: 20,
-  },
+  seedWords: { gap: space.m },
   card: {
-    borderRadius: radius.default,
+    borderRadius: radius.card,
     marginTop: 0,
   },
   divider: {
-    marginHorizontal: 6,
+    marginHorizontal: space.s,
   },
   wordRow: {
     flexDirection: "row",
     alignItems: "center",
-    height: 48,
-    paddingHorizontal: 14,
+    minHeight: touchTarget,
+    gap: space.s,
+    paddingHorizontal: space.m,
   },
-  wordNumber: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textMuted,
-  },
-  wordText: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  buttonsContainer: {
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 10,
-  },
-}))
+})

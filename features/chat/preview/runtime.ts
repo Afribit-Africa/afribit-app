@@ -33,5 +33,7 @@ export function createPreviewRuntime(mode: PreviewMode = 'default'): ChatRuntime
     async confirmVerification() {}, async setDirectory(value) { state = { ...state, directoryOptIn: value }; emit(); },
     async protectScreen() { throw new ChatError('screen-security-unavailable'); }, async sendImage() { throw Error('Preview has no media access'); },
     async pay() { return { requestId: 'sample', status: 'unavailable', reason: 'Design preview' }; }, async block() {},
+    async requestMoney() { return { requestId: 'sample', status: 'opened' }; },
+    async contactAddress() { return null; },
   };
 }

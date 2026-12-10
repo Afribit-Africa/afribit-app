@@ -1,9 +1,8 @@
 import React, { useState } from "react"
 import ContentLoader, { Rect } from "react-content-loader/native"
-import { Pressable, View } from "react-native"
+import { Pressable, StyleSheet, View } from "react-native"
 
 import { gql } from "@apollo/client"
-import { radius } from "@app/rne-theme/radius"
 import { DisabledFeature } from "@app/components/disabled-feature"
 import { useRestrictedRegion } from "@app/components/restricted-region"
 import { useWalletOverviewScreenQuery, WalletCurrency } from "@app/graphql/generated"
@@ -22,7 +21,7 @@ import { TranslationFunctions } from "@app/i18n/i18n-types"
 import { GateReason } from "@app/types/account"
 import { toBtcMoneyAmount, toUsdMoneyAmount } from "@app/types/amounts"
 import { testProps } from "@app/utils/testProps"
-import { makeStyles, Text, useTheme } from "@rn-vui/themed"
+import { Text } from "@rn-vui/themed"
 
 import { HiddenBalancePlaceholder } from "@app/components/hidden-balance-placeholder/hidden-balance-placeholder"
 import { GaloyIcon } from "../atomic/galoy-icon"
@@ -30,22 +29,23 @@ import { useNavigation } from "@react-navigation/native"
 import { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import { NotificationBadge } from "@app/components/notification-badge"
 import { RootStackParamList } from "@app/navigation/stack-param-lists"
+import { payColors } from "@app/rne-theme/afribit-pay"
 import { fonts } from "@app/rne-theme/fonts"
+import { radius } from "@app/rne-theme/radius"
 import { CurrencyPill, useEqualPillWidth } from "../atomic/currency-pill"
 
 /** The skeleton fills the row exactly, so the balances replace it without moving the list. */
 const BALANCE_ROW_HEIGHT = 45
 
 const Loader = () => {
-  const styles = useStyles()
   return (
     <View style={styles.loaderContainer} testID="balance-skeleton">
       <ContentLoader
         height={BALANCE_ROW_HEIGHT}
         width={"60%"}
         speed={1.2}
-        backgroundColor={styles.loaderBackground.color}
-        foregroundColor={styles.loaderForefound.color}
+        backgroundColor={payColors.background}
+        foregroundColor={payColors.divider}
       >
         <Rect x="0" y="0" rx="4" ry="4" width="100%" height="100%" />
       </ContentLoader>
@@ -126,10 +126,6 @@ const WalletOverview: React.FC<Props> = ({
     LL,
   )
   const isAuthed = useIsAuthed()
-  const {
-    theme: { colors },
-  } = useTheme()
-  const styles = useStyles()
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
 
   const { formatMoneyAmount, displayCurrency, moneyAmountToDisplayCurrencyString } =
@@ -202,11 +198,11 @@ const WalletOverview: React.FC<Props> = ({
   return (
     <View style={styles.container}>
       <View style={styles.myAccounts}>
-        <Text type="p1" bold {...testProps(LL.HomeScreen.myAccounts())}>
+        <Text type="p1" bold style={styles.ink} {...testProps(LL.HomeScreen.myAccounts())}>
           {LL.HomeScreen.myAccounts()}
         </Text>
         <Pressable onPress={toggleHideAmount}>
-          <GaloyIcon name={hideAmount ? "eye-slash" : "eye"} size={24} />
+          <GaloyIcon name={hideAmount ? "eye-slash" : "eye"} size={24} color={payColors.muted} />
         </Pressable>
       </View>
 
@@ -236,7 +232,7 @@ const WalletOverview: React.FC<Props> = ({
           {loading ? (
             <Loader />
           ) : hideAmount ? (
-            <HiddenBalancePlaceholder size="small" />
+            <HiddenBalancePlaceholder size="small" color={payColors.muted} />
           ) : (
             <View style={[styles.hideableArea, pressedBtc && styles.pressedOpacity]}>
               <Text
@@ -247,7 +243,7 @@ const WalletOverview: React.FC<Props> = ({
               >
                 {btcInUnderlyingCurrency}
               </Text>
-              <Text type="p3">{btcInDisplayCurrencyFormatted}</Text>
+              <Text type="p3" style={styles.muted}>{btcInDisplayCurrencyFormatted}</Text>
             </View>
           )}
         </View>
@@ -281,7 +277,7 @@ const WalletOverview: React.FC<Props> = ({
                 <NotificationBadge visible={showUsdNotification} />
               </View>
               <Pressable onPress={() => setIsStablesatModalVisible(true)}>
-                <GaloyIcon color={colors.textSecondary} name="question" size={18} />
+                <GaloyIcon color={payColors.muted} name="question" size={18} />
               </Pressable>
             </View>
             {isDollarBalanceLoading ? (
@@ -305,13 +301,13 @@ const WalletOverview: React.FC<Props> = ({
                       {...testProps("stablesats-balance")}
                       type={usdInUnderlyingCurrency ? "p3" : "p1"}
                       bold={!usdInUnderlyingCurrency}
-                      style={!usdInUnderlyingCurrency && styles.boldBalance}
+                      style={usdInUnderlyingCurrency ? styles.muted : styles.boldBalance}
                     >
                       {usdInDisplayCurrencyFormatted}
                     </Text>
                   </>
                 )}
-                {hideAmount && <HiddenBalancePlaceholder size="small" />}
+                {hideAmount && <HiddenBalancePlaceholder size="small" color={payColors.muted} />}
               </View>
             )}
           </View>
@@ -323,21 +319,17 @@ const WalletOverview: React.FC<Props> = ({
 
 export default WalletOverview
 
-const useStyles = makeStyles(({ colors }) => ({
+const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.surfaceInteractive,
+    backgroundColor: payColors.surface,
     display: "flex",
     flexDirection: "column",
     borderRadius: radius.default,
     padding: 12,
     paddingBottom: 5,
   },
-  loaderBackground: {
-    color: colors.loaderBackground,
-  },
-  loaderForefound: {
-    color: colors.loaderForeground,
-  },
+  ink: { color: payColors.text },
+  muted: { color: payColors.muted },
   myAccounts: {
     display: "flex",
     flexDirection: "row",
@@ -355,7 +347,7 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   separator: {
     height: 1,
-    backgroundColor: colors.neutral,
+    backgroundColor: payColors.divider,
     marginVertical: 2,
   },
   titleSeparator: {
@@ -389,4 +381,4 @@ const useStyles = makeStyles(({ colors }) => ({
     alignItems: "flex-end",
   },
   pressedOpacity: { opacity: 0.7 },
-}))
+})

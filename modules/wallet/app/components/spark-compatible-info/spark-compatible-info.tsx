@@ -8,7 +8,7 @@ import { openExternalUrl } from "@app/utils/external"
 
 import { InfoBanner } from "../info-banner"
 
-// Renders the "works in any Spark-compatible wallet" notice with the wallet list
+// Renders the compatible wallet notice with the wallet list
 // URL as a tappable link. Shared by the backup and view-backup phrase screens so
 // the copy and the link behaviour stay identical on both.
 export const SparkCompatibleInfo: React.FC = () => {

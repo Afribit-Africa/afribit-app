@@ -145,6 +145,7 @@ import {
   clearHandoffPrefill,
   takeHandoffPrefill,
 } from "@app/navigation/handoff-prefill"
+import { takeWalletCreation } from "@app/navigation/create-request"
 import { MigrationSupportOrigin, MigrationSupportReason } from "@app/types/migration"
 import { AuthenticationScreenPurpose, PinScreenPurpose } from "@app/utils/enum"
 
@@ -1459,6 +1460,31 @@ describe("NavigationContainerWrapper inside Afribit", () => {
     pending = { kind: "receive" }
     act(() => listeners.forEach((listener) => listener()))
     await waitFor(() => expect(listener).toHaveBeenCalledWith("afribitwallet://receive"))
+    expect(Linking.openURL).not.toHaveBeenCalled()
+  })
+
+  it("passes a create hand-off to the get-started screen, not as a link (#150)", async () => {
+    let pending: WalletHandoff | null = { kind: "create" }
+    const source: WalletHandoffSource = {
+      take: () => {
+        const taken = pending
+        pending = null
+        return taken
+      },
+      subscribe: () => () => undefined,
+    }
+    const tree = (children: React.ReactNode) => (
+      <WalletHandoffContext.Provider value={source}>
+        <NavigationContainerWrapper>{children}</NavigationContainerWrapper>
+      </WalletHandoffContext.Provider>
+    )
+    const rendered = render(tree(<UnlockProbe />))
+    const { listener } = subscribeToLinks()
+    unlock()
+    rendered.rerender(tree(<UnlockProbe />))
+
+    await waitFor(() => expect(takeWalletCreation(Date.now())).toBe(true))
+    expect(listener).not.toHaveBeenCalled()
     expect(Linking.openURL).not.toHaveBeenCalled()
   })
 

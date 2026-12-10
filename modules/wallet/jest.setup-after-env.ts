@@ -1,4 +1,7 @@
 // Shared per-test setup/teardown (registered via setupFilesAfterEnv in jest.config.js).
+
+// Shared design icons load native fonts; interaction tests exercise their surrounding controls.
+jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }))
 //
 // In CI, retry flaky tests at test granularity instead of re-running the whole
 // job (issue #3815). Every failed attempt is still logged, so flakes stay

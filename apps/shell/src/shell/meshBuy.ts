@@ -3,10 +3,19 @@ import type { MeshPassClient, MeshPassFailure, MeshPaymentProvider, MeshPaymentS
 import type { Strings } from '../i18n';
 import { MESH_BASE_URL } from './meshPasses';
 
+/**
+ * Tells wifi.afribit.africa that the Afribit app opened it, so its Lightning page offers the
+ * app's own Wallet first (an `afribit:lightning:` link, which no other wallet answers).
+ */
+const FROM_AFRIBIT = 'from=afribit';
+
 /** The Mesh payment page the browser fallback opens when a purchase cannot be paid in the app. */
 export function meshPayUrl(paymentId: string): string {
-  return `${MESH_BASE_URL}/pay/${paymentId}`;
+  return `${MESH_BASE_URL}/pay/${encodeURIComponent(paymentId)}?${FROM_AFRIBIT}`;
 }
+
+/** The page the Connect tab opens for someone not yet on the Mesh. */
+export const MESH_PASS_URL = `${MESH_BASE_URL}/?${FROM_AFRIBIT}`;
 
 /** How long a purchase is followed before the screen gives up and offers a retry. */
 export const PURCHASE_TIMEOUT_MS = 10 * 60_000;

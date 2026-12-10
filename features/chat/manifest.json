@@ -11,7 +11,7 @@
   "readiness": "preview",
   "category": "communication",
   "requires": { "network": "mesh", "account": false },
-  "requestedCapabilities": ["app.openService", "wallet.preparePayment", "wallet.payContact", "wallet.createRequest", "profile.read", "notify.local"],
+  "requestedCapabilities": ["app.openService", "wallet.preparePayment", "wallet.payContact", "wallet.createRequest", "wallet.contactAddress", "profile.read", "notify.local"],
   "networkDomains": [],
   "isolation": { "process": "shell", "storageNamespace": "feature.chat" },
   "minimumHostContract": "1.0"

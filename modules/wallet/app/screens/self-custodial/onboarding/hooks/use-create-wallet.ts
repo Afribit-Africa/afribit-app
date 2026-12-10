@@ -7,7 +7,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import { useHasCustodialAccount } from "@app/hooks/use-has-custodial-account"
 import { useInFlightGuard } from "@app/hooks/use-in-flight-guard"
 import { useI18nContext } from "@app/i18n/i18n-react"
-import { readWalletHomeRoute } from "@app/navigation/required-pin"
+import { readNewWalletRoutes } from "@app/navigation/required-pin"
 import { RootStackParamList } from "@app/navigation/stack-param-lists"
 import { useProvisionSelfCustodialAccount } from "@app/self-custodial/hooks/use-provision-self-custodial-account"
 import { measureFor, ScEvent } from "@app/self-custodial/measurement"
@@ -63,9 +63,9 @@ export const useCreateWallet = () => {
             flow: "create",
             has_custodial_account: hasCustodialAccount,
           })
-          /** Home, or the compulsory PIN in front of it (W-D11). */
-          const homeRoute = await readWalletHomeRoute()
-          navigation.dispatch(CommonActions.reset({ index: 0, routes: [homeRoute] }))
+          /** Backup on top of home, or the compulsory PIN (W-D11) first, then backup. */
+          const routes = await readNewWalletRoutes()
+          navigation.dispatch(CommonActions.reset({ index: routes.length - 1, routes }))
         } catch (err) {
           reportError("Wallet creation", err)
           setStatus(CreationStatus.Error)

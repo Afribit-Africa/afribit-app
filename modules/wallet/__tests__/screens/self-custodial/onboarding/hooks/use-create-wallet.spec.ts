@@ -31,10 +31,11 @@ jest.mock("@app/utils/storage/secureStorage", () => {
 const pinIsSet = (isSet: boolean) =>
   mockPinRead.mockResolvedValue({ status: isSet ? "yes" : "no" })
 
-const REQUIRED_SET_PIN = {
+const REQUIRED_SET_PIN_THEN_BACKUP = {
   name: "pin",
-  params: { screenPurpose: "SetPin", isRequired: true },
+  params: { screenPurpose: "SetPin", isRequired: true, then: "backup" },
 }
+const HOME_THEN_BACKUP = [{ name: "Primary" }, { name: "selfCustodialBackupMethod" }]
 
 jest.mock("@app/self-custodial/hooks/use-provision-self-custodial-account", () => ({
   useProvisionSelfCustodialAccount: () => ({ provision: mockProvision }),
@@ -154,7 +155,7 @@ describe("useCreateWallet", () => {
     expect(mockReinitSdk).toHaveBeenCalledTimes(1)
   })
 
-  it("navigates to Primary on success", async () => {
+  it("opens the backup chooser on top of home on success", async () => {
     const { result } = renderHook(() => useCreateWallet())
 
     await act(async () => {
@@ -164,9 +165,7 @@ describe("useCreateWallet", () => {
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "RESET",
-        payload: expect.objectContaining({
-          routes: [{ name: "Primary" }],
-        }),
+        payload: expect.objectContaining({ index: 1, routes: HOME_THEN_BACKUP }),
       }),
     )
   })
@@ -180,26 +179,26 @@ describe("useCreateWallet", () => {
       return mockDispatch.mock.calls[0][0].payload.routes
     }
 
-    it("sets the PIN before the home screen when none is set", async () => {
+    it("sets the PIN first when none is set, then asks for the backup", async () => {
       pinIsSet(false)
-      expect(await createAndReadReset()).toEqual([REQUIRED_SET_PIN])
+      expect(await createAndReadReset()).toEqual([REQUIRED_SET_PIN_THEN_BACKUP])
     })
 
-    it("goes straight home when a PIN is already set", async () => {
+    it("goes straight to the backup chooser when a PIN is already set", async () => {
       pinIsSet(true)
-      expect(await createAndReadReset()).toEqual([{ name: "Primary" }])
+      expect(await createAndReadReset()).toEqual(HOME_THEN_BACKUP)
     })
 
     it("changes nothing when the requirement is off", async () => {
       mockMfaRequired = false
       pinIsSet(false)
-      expect(await createAndReadReset()).toEqual([{ name: "Primary" }])
+      expect(await createAndReadReset()).toEqual(HOME_THEN_BACKUP)
     })
 
     /** A failed read says nothing about the PIN; setting one there could replace it. */
     it("does not ask for a new PIN when the keystore cannot say", async () => {
       mockPinRead.mockResolvedValue({ status: "failed", err: new Error("locked") })
-      expect(await createAndReadReset()).toEqual([{ name: "Primary" }])
+      expect(await createAndReadReset()).toEqual(HOME_THEN_BACKUP)
     })
   })
 

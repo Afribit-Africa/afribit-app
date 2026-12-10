@@ -25,6 +25,31 @@ export const REQUIRED_SET_PIN_ROUTE = {
 
 const HOME_ROUTE = { name: "Primary" } as const
 
+/** The backup chooser: recovery words, cloud backup or the password manager. */
+const BACKUP_ROUTE = { name: "selfCustodialBackupMethod" } as const
+
+/**
+ * Where a newly created wallet goes. Its funds are unrecoverable until it is backed up, so
+ * the backup chooser opens on top of home straight away (back leaves it for later). When the
+ * compulsory PIN is missing it comes first, and opens the chooser once the PIN is stored.
+ */
+export const readNewWalletRoutes = async (): Promise<
+  | [{ name: "pin"; params: typeof REQUIRED_SET_PIN_ROUTE.params & { then: "backup" } }]
+  | [typeof HOME_ROUTE, typeof BACKUP_ROUTE]
+> =>
+  (await readIsRequiredPinMissing())
+    ? [{ name: "pin", params: { ...REQUIRED_SET_PIN_ROUTE.params, then: "backup" } }]
+    : [HOME_ROUTE, BACKUP_ROUTE]
+
+/** The stack a finished required PIN resets to: the cold-start route, then backup if asked. */
+export const routesAfterRequiredPin = <Name extends string>(
+  coldStartRoute: Name,
+  then: "backup" | undefined,
+): ({ name: Name } | typeof BACKUP_ROUTE)[] =>
+  then === "backup" && coldStartRoute === HOME_ROUTE.name
+    ? [{ name: coldStartRoute }, BACKUP_ROUTE]
+    : [{ name: coldStartRoute }]
+
 /** Where a flow that has finished with a wallet goes: home, or the PIN in front of it. */
 export const readWalletHomeRoute = async (): Promise<
   typeof REQUIRED_SET_PIN_ROUTE | typeof HOME_ROUTE

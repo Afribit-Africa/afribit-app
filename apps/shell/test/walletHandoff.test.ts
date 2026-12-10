@@ -1,6 +1,6 @@
 import type { CapabilityIntent } from '@afribit/feature-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { changedDeviceRefusal, createHandoffSlot, HANDOFF_TTL_MS, walletHandoffFor } from '../src/wallet/handoffCore';
+import { changedDeviceRefusal, createHandoffSlot, HANDOFF_TTL_MS, startWalletSetup, walletHandoffFor } from '../src/wallet/handoffCore';
 
 function pay(paymentRequest: string): CapabilityIntent {
   return { kind: 'wallet.preparePayment', paymentRequest, purpose: 'mesh_pass' };
@@ -184,5 +184,21 @@ describe('createHandoffSlot', () => {
     unsubscribe();
     slot.put({ kind: 'receive' }, 3);
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('onboarding wallet setup (#150)', () => {
+  it('"Set up" opens the Wallet with a create hand-off', () => {
+    const slot = createHandoffSlot();
+    const routes: string[] = [];
+    startWalletSetup(slot, { put: (route) => routes.push(route) }, 1_000);
+    expect(routes).toEqual(['/app/wallet']);
+    expect(slot.take(1_000 + HANDOFF_TTL_MS - 1)).toEqual({ kind: 'create' });
+  });
+
+  it('no feature intent turns into a create hand-off', () => {
+    for (const intent of [{ kind: 'wallet.createRequest', amount: { currency: 'KES', value: 100 } }, pay('lnbc10u1pexample')] as CapabilityIntent[]) {
+      expect(walletHandoffFor(intent)?.kind).not.toBe('create');
+    }
   });
 });

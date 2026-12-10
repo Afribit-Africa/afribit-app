@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "fund",
+  "displayName": {
+    "en": "Afribit Fund",
+    "sw": "Afribit Fund"
+  },
+  "tagline": {
+    "en": "See your clan and grants, vote, and repay a grant.",
+    "sw": "Angalia kikundi na ruzuku zako, piga kura na rudisha ruzuku."
+  },
+  "version": "0.1.0",
+  "owner": "afribit-africa",
+  "license": "internal-owned",
+  "classification": "B",
+  "kind": "native",
+  "readiness": "available",
+  "category": "money",
+  "requires": {
+    "network": "internet",
+    "account": true
+  },
+  "requestedCapabilities": [
+    "identity.authorizeRequest",
+    "profile.read",
+    "fund.passkey",
+    "fund.openWebsite",
+    "wallet.preparePayment"
+  ],
+  "networkDomains": [
+    "fund.afribit.africa"
+  ],
+  "isolation": {
+    "process": "shell",
+    "storageNamespace": "feature.fund"
+  },
+  "minimumHostContract": "1.0"
+}

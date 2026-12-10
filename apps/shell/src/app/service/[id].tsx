@@ -1,4 +1,4 @@
-import { Button, Card, Divider, Icon, ListRow, Screen, StatusPill, Text, color, space, type IconName } from '@afribit/design';
+import { AppIcon, Button, Card, Divider, Icon, ListRow, Screen, StatusPill, Text, appIconSize, space } from '@afribit/design';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Fragment } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -15,6 +15,12 @@ const CAPABILITY_TEXT: Record<string, { en: string; sw: string }> = {
   'wallet.preparePayment': { en: 'Ask Wallet to prepare a payment, which you confirm in Wallet', sw: 'Kuomba Pochi iandae malipo, unayothibitisha kwenye Pochi' },
   'wallet.payContact': { en: 'Ask Wallet to pay a contact you name in Chat, which you confirm in Wallet', sw: 'Kuomba Pochi imlipe mtu unayemtaja kwenye Gumzo, unayothibitisha kwenye Pochi' },
   'wallet.createRequest': { en: 'Ask Wallet to create a payment request', sw: 'Kuomba Pochi iunde ombi la malipo' },
+  'wallet.contactAddress': { en: 'Share your Wallet address so contacts can pay you', sw: 'Kushiriki anwani ya Pochi yako ili watu wakulipe' },
+  'identity.authorizeRequest': { en: 'Sign in with your Afribit account', sw: 'Kuingia kwa akaunti yako ya Afribit' },
+  'media.taskPhoto': { en: 'Take a photo for a task when you ask', sw: 'Kupiga picha ya kazi ukiomba' },
+  'profile.read': { en: 'Read your Afribit nickname and account name', sw: 'Kusoma jina lako na akaunti yako ya Afribit' },
+  'fund.passkey': { en: 'Use your Fund passkey when you bring your account', sw: 'Kutumia ufunguo wako wa Fund unapoleta akaunti yako' },
+  'fund.openWebsite': { en: 'Open the Fund website', sw: 'Kufungua tovuti ya Fund' },
   'mesh.passes.read': { en: 'See your internet pass status', sw: 'Kuona hali ya pasi yako ya intaneti' },
 };
 
@@ -49,7 +55,6 @@ export default function ServiceDetail() {
   const m = f.manifest;
   const a = shell.availabilityOf(m.id);
   const status = availabilityLabel(a, l);
-  const look = FEATURE_LOOK[m.id] ?? { icon: 'apps', accent: color.ink };
   const caps = [...f.effectiveCapabilities].filter((c) => c !== 'app.openService');
 
   const openButton = a.status !== 'unavailable'
@@ -63,9 +68,7 @@ export default function ServiceDetail() {
         <Text variant="button">{t.back}</Text>
       </Pressable>
       <View style={styles.head}>
-        <View style={[styles.icon, { backgroundColor: look.accent }]}>
-          <Icon name={look.icon as IconName} size={30} tint={color.white} />
-        </View>
+        <AppIcon id={FEATURE_LOOK[m.id]?.icon ?? m.id} size={appIconSize.hero} />
         <View style={styles.flex}>
           <Text variant="screen">{pick(m.displayName, l)}</Text>
           {status ? <StatusPill label={status.label} tone={status.tone} /> : <StatusPill label={t.open} tone="positive" />}
@@ -102,6 +105,5 @@ export default function ServiceDetail() {
 const styles = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, alignSelf: 'flex-start' },
   head: { flexDirection: 'row', gap: space.l, alignItems: 'center' },
-  icon: { width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1, gap: space.s },
 });

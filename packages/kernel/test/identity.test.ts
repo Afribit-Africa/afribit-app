@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { npubFromPublicKey, publicKeyFromNpub } from '../src';
+import { npubFromPublicKey, nsecFromSecretKey, publicKeyFromNpub, secretKeyFromNsec } from '../src';
 
 // NIP-19 spec examples (nostr-protocol/nips 19.md).
 const HEX_A = '3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d';
@@ -49,5 +49,33 @@ describe('publicKeyFromNpub', () => {
   it('rejects characters outside the bech32 alphabet', () => {
     expect(publicKeyFromNpub(`npub1${'b'.repeat(58)}`)).toBeNull();
     expect(publicKeyFromNpub(`npub1${'Q'.repeat(58)}`)).toBeNull();
+  });
+});
+
+// NIP-19 spec example private key.
+const SECRET_HEX = '67dea2ed018072d675f5415ecfaed7d2597555e202d85b3d65ea4e58d2d92ffa';
+const NSEC = 'nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5';
+
+describe('nsec', () => {
+  it('encodes and decodes the NIP-19 example secret key', () => {
+    expect(nsecFromSecretKey(SECRET_HEX)).toBe(NSEC);
+    expect(secretKeyFromNsec(NSEC)).toBe(SECRET_HEX);
+  });
+
+  it('accepts what a person types back: spaces, line breaks, all capitals', () => {
+    expect(secretKeyFromNsec(`  ${NSEC.slice(0, 20)} ${NSEC.slice(20, 40)}\n${NSEC.slice(40)} `)).toBe(SECRET_HEX);
+    expect(secretKeyFromNsec(NSEC.toUpperCase())).toBe(SECRET_HEX);
+  });
+
+  it('refuses mixed case, a wrong character, an npub, or a truncated key', () => {
+    expect(secretKeyFromNsec(NSEC.slice(0, 10) + NSEC.slice(10).toUpperCase())).toBeNull();
+    expect(secretKeyFromNsec(NSEC.slice(0, -1) + (NSEC.endsWith('q') ? 'p' : 'q'))).toBeNull();
+    expect(secretKeyFromNsec(NPUB_A)).toBeNull();
+    expect(secretKeyFromNsec(NSEC.slice(0, -2))).toBeNull();
+    expect(publicKeyFromNpub(NSEC)).toBeNull();
+  });
+
+  it('keeps npub and nsec checksums apart', () => {
+    expect(nsecFromSecretKey(HEX_A).slice(5)).not.toBe(NPUB_A.slice(5));
   });
 });

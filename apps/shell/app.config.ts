@@ -52,6 +52,14 @@ const WALLET_FONTS = [
   '../../modules/wallet/app/assets/fonts/SourceSansPro-BoldItalic.ttf',
   '../../modules/wallet/app/assets/fonts/SourceSansPro-Italic.ttf',
   '../../modules/wallet/app/assets/fonts/SourceSansPro-Regular.ttf',
+];
+
+/**
+ * The Wallet's icon fonts. Android only: on iPhone the RNVectorIcons pod already copies every
+ * react-native-vector-icons font into the app, and a second copy fails the Xcode build
+ * ("Multiple commands produce ... Ionicons.ttf").
+ */
+const VECTOR_ICON_FONTS = [
   '../../node_modules/react-native-vector-icons/Fonts/Ionicons.ttf',
   '../../node_modules/react-native-vector-icons/Fonts/MaterialIcons.ttf',
 ];
@@ -60,7 +68,7 @@ const config: ExpoConfig = {
   name: `Afribit${nameSuffix}`,
   slug: 'afribit-os',
   owner: 'afribit-africa',
-  version: '0.2.0',
+  version: '1.0.0',
   // `afribit` keeps the shell's own links working; the payment schemes let other apps open a
   // payment link in the built-in Wallet (Android intent filters, iPhone URL types). Listed here,
   // not imported: Expo loads this file on its own and cannot load the app's TypeScript sources.
@@ -72,7 +80,7 @@ const config: ExpoConfig = {
   backgroundColor: '#F7F8F7',
   android: {
     package: `africa.afribit.os${suffix}`,
-    versionCode: 3,
+    versionCode: 10000,
     adaptiveIcon: { foregroundImage: './assets/images/adaptive-foreground.png', backgroundColor: '#FFFFFF' },
     // Keys, identities and per-app data must not leave the phone through Android auto-backup.
     allowBackup: false,
@@ -95,9 +103,13 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: `africa.afribit.os${suffix}`,
     supportsTablet: false,
+    ...(variant === 'development' ? {} : { associatedDomains: ['webcredentials:fund.afribit.africa'] }),
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
-      NSCameraUsageDescription: 'Afribit uses the camera to scan payment QR codes in Wallet and contact QR codes in Chat.',
+      NSCameraUsageDescription: 'Afribit uses the camera to scan QR codes and take photos you submit for tasks.',
+      // The Mesh gateway answers on the local network. Without this, iPhone holds the first
+      // beacon check behind its Local Network prompt and the Mesh is only found on a second try.
+      NSLocalNetworkUsageDescription: 'Afribit checks the Wi-Fi you are on to recognise the Afribit Mesh.',
     },
   },
   plugins: [
@@ -107,18 +119,22 @@ const config: ExpoConfig = {
     ['expo-local-authentication', { faceIDPermission: 'Afribit uses Face ID to protect your apps.' }],
     'expo-sqlite',
     ['expo-notifications', { color: '#111312' }],
-    ['expo-font', { fonts: WALLET_FONTS }],
+    ['expo-font', { fonts: WALLET_FONTS, android: { fonts: VECTOR_ICON_FONTS } }],
     'expo-web-browser',
-    // Photos for Chat (and QR screenshots for Wallet): the system photo picker only. No camera or
-    // microphone through this module.
-    ['expo-image-picker', { photosPermission: 'Afribit lets you choose photos to send in Chat, or a screenshot of a QR code to pay in Wallet.', cameraPermission: false, microphonePermission: false }],
+    // Chat photos and Wallet QR screenshots come from the system photo picker; MicroTasks takes task
+    // photos with the camera. No microphone.
+    ['expo-image-picker', { photosPermission: 'Afribit lets you choose photos to send in Chat, or a screenshot of a QR code to pay in Wallet.', cameraPermission: 'Afribit uses the camera to scan QR codes and take photos you submit for tasks.', microphonePermission: false }],
     // Wallet: read NFC payment cards (LNURL-withdraw) to receive. Tag reading only, as in the fork.
     ['react-native-nfc-manager', { nfcPermission: 'Afribit Wallet reads NFC payment cards to receive payments.', includeNdefEntitlement: false }],
     'expo-status-bar',
     './plugins/withReleaseNativeFlags',
+    './plugins/withAnimatedWebp',
     './plugins/withMinSdk',
     './plugins/withWalletProguard',
     './plugins/withLibraryCompileSdk',
+    './plugins/withModularHeaderPods',
+    // Production only: Fund's assetlinks.json names the Afribit OS release key, not the debug key.
+    ...(variant === 'production' ? ['./plugins/withReleaseSigning'] : []),
   ],
   experiments: { typedRoutes: false },
   // EAS project afribit-africa/afribit-os (created 2026-11-25; cloud Android and iOS builds).

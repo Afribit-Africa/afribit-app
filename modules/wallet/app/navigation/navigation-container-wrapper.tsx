@@ -34,6 +34,7 @@ import {
   clearHandoffPrefill,
   putHandoffPrefill,
 } from "./handoff-prefill"
+import { requestWalletCreation } from "./create-request"
 import { handoffUrl, useWalletHandoff } from "./wallet-handoff"
 import { isWalletOwnUrl, isWalletUrl, setWalletLinkDispatcher } from "./wallet-links"
 
@@ -165,6 +166,12 @@ export const NavigationContainerWrapper: React.FC<React.PropsWithChildren> = ({
       const now = Date.now()
       const pending = handoff.take(now)
       if (!pending) return
+      // A creation has no link: the get-started screen picks it up (#150).
+      if (pending.kind === "create") {
+        clearHandoffPrefill()
+        requestWalletCreation(now)
+        return
+      }
       // An amount and note wait for the screen they fill in: a send's for the details of a
       // send to that destination, a receive's for the Receive screen.
       if (pending.amount || pending.note) {

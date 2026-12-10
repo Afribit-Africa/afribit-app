@@ -31,10 +31,22 @@ function isPaymentScheme(scheme: string): boolean {
   return PAYMENT_SCHEME_SET.has(scheme);
 }
 
-/** True when the URL uses one of the schemes Afribit registers for payments, whether or not it is refused. */
-export function usesPaymentScheme(url: string): boolean {
+/**
+ * The payment link inside `afribit:lightning:…` (or `afribit://lightning:…`), which a web page
+ * uses to send a payment to Afribit's Wallet and no other wallet app; other links unchanged.
+ * Null for an `afribit:` link that does not wrap a payment link.
+ */
+function paymentLink(url: string): Link | null {
   const link = parseLink(url);
-  return link !== null && isPaymentScheme(link.scheme);
+  if (link === null) return null;
+  if (link.scheme !== 'afribit') return isPaymentScheme(link.scheme) ? link : null;
+  const inner = parseLink(link.body);
+  return inner !== null && isPaymentScheme(inner.scheme) ? inner : null;
+}
+
+/** True when the URL is a payment link (one Afribit registers, or one wrapped in `afribit:`), whether or not it is refused. */
+export function usesPaymentScheme(url: string): boolean {
+  return paymentLink(url) !== null;
 }
 
 /** The decoded text, or null when it is malformed, too long or carries a control character. */
@@ -81,8 +93,8 @@ function bitcoinHandoff(body: string): WalletHandoff | null {
  */
 export function walletHandoffForLink(url: string): WalletHandoff | null {
   if (url.length > MAX_URL_LENGTH) return null;
-  const link = parseLink(url);
-  if (link === null || !isPaymentScheme(link.scheme)) return null;
+  const link = paymentLink(url);
+  if (link === null) return null;
   if (link.scheme === 'bitcoin') return bitcoinHandoff(link.body);
   return LIGHTNING_FORMS.some((form) => form.test(link.body))
     ? { kind: 'send', destination: link.body }

@@ -1,11 +1,8 @@
 import React from "react"
-import { View } from "react-native"
+import { StyleSheet, View } from "react-native"
 
-import { makeStyles, useTheme } from "@rn-vui/themed"
-
-import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
+import { Button, Text, color, sidePadding, space } from "@afribit/design"
 import { CheckboxRow } from "@app/components/checkbox-row"
-import { IconHero } from "@app/components/icon-hero"
 import { InfoBanner } from "@app/components/info-banner"
 import { PasswordInput } from "@app/components/password-input"
 import { RichText } from "@app/components/rich-text"
@@ -34,10 +31,6 @@ export const CloudBackupScreen: React.FC = () => {
 
 const CloudBackupContent: React.FC = () => {
   const { LL } = useI18nContext()
-  const styles = useStyles()
-  const {
-    theme: { colors },
-  } = useTheme()
 
   const cloudProvider = getCloudProviderName(LL)
 
@@ -69,22 +62,21 @@ const CloudBackupContent: React.FC = () => {
   const isContinueDisabled = !isValid || loading
 
   return (
-    <Screen preset="fixed">
+    <Screen preset="scroll" backgroundColor={color.paper} keyboardShouldPersistTaps="handled">
       <View style={styles.container}>
         <View>
           <View style={styles.heroContainer}>
-            <IconHero
-              icon="cloud"
-              iconColor={colors.success}
-              title={LL.BackupScreen.CloudBackup.title()}
-              subtitle={LL.BackupScreen.CloudBackup.description({
-                provider: cloudProvider,
-              })}
-            />
+            <Text variant="welcome" accessibilityRole="header">
+              {LL.BackupScreen.CloudBackup.title()}
+            </Text>
+            <Text tone="muted">
+              {LL.BackupScreen.CloudBackup.description({ provider: cloudProvider })}
+            </Text>
           </View>
 
           <View style={styles.formContainer}>
             <CheckboxRow
+              tone="ink"
               label={LL.BackupScreen.CloudBackup.encryptCheckbox()}
               isChecked={isEncrypted}
               onPress={toggleEncryption}
@@ -133,12 +125,12 @@ const CloudBackupContent: React.FC = () => {
         </View>
 
         <View style={styles.buttonsContainer}>
-          <GaloyPrimaryButton
-            title={LL.BackupScreen.CloudBackup.continueButton()}
+          <Button
+            label={LL.BackupScreen.CloudBackup.continueButton()}
             disabled={isContinueDisabled}
-            loading={loading}
+            busy={loading}
             onPress={handleBackup}
-            {...testProps("cloud-backup-continue")}
+            testID="cloud-backup-continue"
           />
         </View>
       </View>
@@ -146,28 +138,23 @@ const CloudBackupContent: React.FC = () => {
   )
 }
 
-const useStyles = makeStyles(() => ({
+const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: "space-between",
+    padding: sidePadding,
+    gap: space.xl,
   },
   heroContainer: {
-    paddingBottom: 20,
+    marginBottom: space.l,
+    gap: space.s,
   },
   formContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    gap: 14,
-    alignItems: "center",
+    gap: space.m,
   },
   encryptionFields: {
     gap: 0,
     alignSelf: "stretch",
   },
-  buttonsContainer: {
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 10,
-  },
-}))
+  buttonsContainer: { paddingTop: space.s },
+})

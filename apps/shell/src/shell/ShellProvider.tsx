@@ -4,25 +4,33 @@ import {
   EMPTY_CRASH_RECORD, type AvailabilityResult, type Broker, type CrashRecord, type HostCapabilities, type IntentMeta, type Probes, type Registry,
 } from '@afribit/kernel';
 import NetInfo from '@react-native-community/netinfo';
-import { randomUUID } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import { strings } from '../i18n';
 import { DIAGNOSTICS_BUILD, FEATURE_MANIFESTS, RELEASE_POLICY } from '../release-policy';
 import { walletHandoff } from '../wallet/handoff';
+import { walletContactAddress } from '../wallet/contactAddress';
 import { changedDeviceRefusal, walletHandoffFor } from '../wallet/handoffCore';
 import { appendAlert, parseAlertLog, serializeAlertLog, type AlertEntry } from './alertLogCore';
-import { probeInternet, probeMeshBeacon, wifiAddress, type MeshAlert } from './connectivity';
+import { probeInternet, probeMeshBeacon, probeMeshDnsFix, wifiAddress, type MeshAlert } from './connectivity';
+import type { MeshDnsFix } from './meshDns';
+import { MESH_FOLLOW_UP_MS, holdMeshBeacon, networkIdentity } from './meshHold';
 import { wipeAllFeatureData } from './featureData';
-import { ensureIdentity as createDeviceIdentity, resetIdentity, type IdentityFailure, type IdentityResult } from './identity';
+import { authorizeRequest, ensureIdentity as createDeviceIdentity, resetIdentity, restoreIdentity as restoreDeviceIdentity, type IdentityFailure, type IdentityResult, type RestoreResult } from './identity';
 import { MAX_LAST_PACKAGE_ID, serializeLastPackage } from './lastPackageCore';
 import { deviceRevocations, identityLifecycle } from './lifecycle';
 import { clearMeshCredentials } from './meshCredentials';
 import { meshSectionRoute } from './meshSections';
 import { pendingRoute, setupStatus } from './pendingRoute';
+import { fundPasskey } from './fundPasskey';
+import { FUND_ORIGIN, MEMBER_SIGNING } from './memberOrigins';
 import { showLocalNotification } from './notify';
-import { kvStorage, wipeNamespace } from './storage';
+import { taskPhoto } from './taskPhoto';
+import { refreshPassReminders } from './passReminders';
+import { DEFAULT_SETTINGS, mergeSettings, notificationPolicy, parseSettings, settingsSnapshot, type SettingsPatch, type ShellSettings } from './settingsCore';
+import { kvStorage, secureStorage, wipeNamespace } from './storage';
 import { wipeAllVaults } from './vault';
 
 export interface SetupState {
@@ -32,9 +40,21 @@ export interface SetupState {
   readonly nickname: string;
   readonly notifications: 'allowed' | 'declined' | null;
   readonly protection: boolean;
+  /** An avatar from the built-in set, or null for the initial on a colour. */
+  readonly avatarId: string | null;
+  /** Whether the avatar plays its short loop (off for reduced motion or data saving). */
+  readonly avatarMotion: boolean;
+  /** Set once the person has seen the recovery key and said they saved it. */
+  readonly identityBackedUp: boolean;
 }
 
-const DEFAULT_SETUP: SetupState = { version: 1, completed: false, locale: 'en', nickname: '', notifications: null, protection: false };
+const DEFAULT_SETUP: SetupState = {
+  version: 1, completed: false, locale: 'en', nickname: '', notifications: null, protection: false,
+  avatarId: null, avatarMotion: true, identityBackedUp: false,
+};
+
+/** Avatar ids are short slugs from the app's own set; anything else is dropped. */
+const AVATAR_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** Isolation level the native host currently provides (I-2 flips this once the wallet process exists). */
 const HOST: HostCapabilities = { dedicatedProcess: false };
@@ -53,10 +73,22 @@ interface ShellValue {
   ensureIdentity(): Promise<IdentityResult>;
   updateSetup(patch: Partial<SetupState>): Promise<void>;
   resetSetup(): Promise<void>;
+  /** Avatar choice (Profile and onboarding). An id outside the built-in set is refused. */
+  updateProfile(patch: { readonly avatarId?: string | null; readonly avatarMotion?: boolean }): Promise<void>;
+  /** Called by the Recovery key screen once the person says the key is saved. */
+  markIdentityBackedUp(): Promise<void>;
+  /** "I already have an identity", during onboarding only. Refused once setup is complete. */
+  restoreIdentity(nsec: string): Promise<RestoreResult>;
+  readonly settings: ShellSettings;
+  updateSettings(patch: SettingsPatch): Promise<void>;
+  /** Puts every setting back to its default. Identity, wallet, passes and chats are untouched. */
+  resetSettings(): Promise<void>;
   readonly connectivity: ConnectivitySnapshot;
   readonly probing: boolean;
   /** Set when the current Wi-Fi claims to be Afribit Mesh and cannot prove it, or the phone clock is off. */
   readonly meshAlert: MeshAlert;
+  /** Set on Afribit Mesh Wi-Fi when Private DNS or a VPN stops this phone from finding the mesh. */
+  readonly meshDnsFix: MeshDnsFix | null;
   refreshConnectivity(): Promise<void>;
   markMeshAttested(): void;
   readonly simulatedMesh: boolean;
@@ -103,6 +135,9 @@ function parseSetup(json: string | null): SetupState {
       nickname: typeof v.nickname === 'string' ? v.nickname.slice(0, 24) : '',
       notifications: v.notifications === 'allowed' || v.notifications === 'declined' ? v.notifications : null,
       protection: v.protection === true,
+      avatarId: typeof v.avatarId === 'string' && AVATAR_ID.test(v.avatarId) ? v.avatarId : null,
+      avatarMotion: v.avatarMotion !== false,
+      identityBackedUp: v.identityBackedUp === true,
     };
   } catch {
     return DEFAULT_SETUP;
@@ -111,10 +146,18 @@ function parseSetup(json: string | null): SetupState {
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const store = useMemo(() => kvStorage(SHELL_NS), []);
+  useEffect(() => { void walletContactAddress.bind(store).catch(() => undefined); }, [store]);
   const registry = useMemo(() => createRegistry(FEATURE_MANIFESTS, RELEASE_POLICY), []);
   const [ready, setReady] = useState(false);
   const [setup, setSetup] = useState<SetupState>(DEFAULT_SETUP);
   const [npub, setNpub] = useState<string | null>(null);
+  const [settings, setSettingsState] = useState<ShellSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef<ShellSettings>(DEFAULT_SETTINGS);
+  const applySettings = useCallback((next: ShellSettings) => {
+    settingsRef.current = next;
+    settingsSnapshot.set(next);
+    setSettingsState(next);
+  }, []);
   const [identityError, setIdentityError] = useState<IdentityFailure | null>(null);
   const [crashes, setCrashes] = useState<CrashRecord>(EMPTY_CRASH_RECORD);
   const [lastAppId, setLastAppId] = useState<string | null>(null);
@@ -122,9 +165,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [probes, setProbes] = useState<Probes>({ internet: 'unknown', meshBeacon: 'unknown', meshAttested: false, internetVia: 'none', cellularOptIn: false, checkedAt: 0 });
   const [probing, setProbing] = useState(false);
   const [meshAlert, setMeshAlert] = useState<MeshAlert>(null);
+  const [meshDnsFix, setMeshDnsFix] = useState<MeshDnsFix | null>(null);
   const [simulatedMesh, setSimulatedMesh] = useState(false);
   const [alerts, setAlerts] = useState<readonly AlertEntry[]>([]);
   const networkKey = useRef<string | null>(null);
+  /** Only the newest check may change what is shown; an older, slower one is dropped. */
+  const refreshGeneration = useRef(0);
+  /** The beacon state last shown, and how many misses in a row it has been held through. */
+  const shownBeacon = useRef<{ beacon: Probes['meshBeacon']; misses: number }>({ beacon: 'unknown', misses: 0 });
   const alertsRef = useRef<readonly AlertEntry[]>([]);
 
   const setAlertLog = useCallback((next: readonly AlertEntry[]) => {
@@ -149,14 +197,16 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      const [s, c, l, log, lastPackage] = await Promise.all([
+      const [s, c, l, log, lastPackage, storedSettings] = await Promise.all([
         store.getItem('setup'),
         store.getItem('crashes'),
         store.getItem('lastApp'),
         store.getItem('alertLog'),
         store.getItem('lastPackage'),
+        store.getItem('settings'),
       ]);
       const parsed = parseSetup(s);
+      applySettings(parseSettings(storedSettings));
       setupStatus.set(parsed.completed);
       // With setup complete, a link opens its screen directly; one kept before setup was read
       // (a cold launch from a link) must not open a second time from Home.
@@ -171,35 +221,80 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       // identityError (shown in Profile) rather than swallowed; it must not block boot.
       if (parsed.completed) await ensureIdentity();
     })();
-  }, [store, registry, ensureIdentity, setAlertLog]);
+  }, [store, registry, ensureIdentity, setAlertLog, applySettings]);
 
-  const refreshConnectivity = useCallback(async () => {
-    setProbing(true);
-    try {
+  /**
+   * Checks the internet and the Mesh beacon. `followUp` (every check except the minute timer):
+   * when a fresh check finds no beacon on Wi-Fi, check again quietly after 2 and 5 seconds. The
+   * first request after joining a network often fails (the route is not ready yet, or on iPhone
+   * the Local Network prompt is still open), which made the Mesh show up only on a second try.
+   */
+  const refreshConnectivity = useCallback(async ({ followUp = true }: { followUp?: boolean } = {}) => {
+    const generation = ++refreshGeneration.current;
+    const current = () => generation === refreshGeneration.current;
+    const probeMesh = async () => {
       const wifiIp = wifiAddress(await NetInfo.fetch());
-      const [internet, mesh] = await Promise.all([probeInternet(), probeMeshBeacon(wifiIp)]);
-      setProbes((p) => ({ ...p, internet, meshBeacon: mesh.beacon, checkedAt: Date.now() }));
+      return { wifiIp, mesh: await probeMeshBeacon(wifiIp, store) };
+    };
+    /** Applies one beacon result and says whether another look is worth it. */
+    const applyMesh = async (wifiIp: string | null, mesh: Awaited<ReturnType<typeof probeMeshBeacon>>, internet?: Probes['internet']) => {
+      // Off Wi-Fi there is no Mesh to hold on to.
+      const previous = wifiIp === null ? 'absent' : shownBeacon.current.beacon;
+      const held = holdMeshBeacon(previous, mesh.beacon, shownBeacon.current.misses);
+      // Only when no beacon answered: is this a mesh the phone cannot see because of its settings?
+      const dnsFix = held.beacon === 'absent' && wifiIp !== null ? await probeMeshDnsFix() : null;
+      if (!current()) return false;
+      shownBeacon.current = held;
+      setProbes((p) => ({ ...p, ...(internet ? { internet } : {}), meshBeacon: held.beacon, checkedAt: Date.now() }));
       setMeshAlert(mesh.alert);
+      setMeshDnsFix(dnsFix);
+      return wifiIp !== null && mesh.beacon === 'absent' && (followUp || held.misses > 0);
+    };
+
+    setProbing(true);
+    let again = false;
+    try {
+      const [internet, { wifiIp, mesh }] = await Promise.all([probeInternet(), probeMesh()]);
+      if (!current()) return;
+      again = await applyMesh(wifiIp, mesh, internet);
     } finally {
-      setProbing(false);
+      if (current()) setProbing(false);
     }
-  }, []);
+    for (const delay of MESH_FOLLOW_UP_MS) {
+      if (!again) return;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!current()) return;
+      const { wifiIp, mesh } = await probeMesh();
+      if (!current()) return;
+      again = await applyMesh(wifiIp, mesh);
+    }
+  }, [store]);
 
   useEffect(() => {
     void refreshConnectivity();
     const unsubscribe = NetInfo.addEventListener((state) => {
-      const key = `${state.type}:${JSON.stringify(state.details ?? {})}`;
-      if (networkKey.current !== null && networkKey.current !== key) {
+      const key = networkIdentity(state);
+      // Same network, only its signal changed: nothing to re-check.
+      if (networkKey.current === key) return;
+      if (networkKey.current !== null) {
         // A router attestation belongs to one network session. Leaving the network clears it.
         setProbes((p) => ({ ...p, meshAttested: false }));
+        // A held Mesh belongs to the network it was seen on.
+        shownBeacon.current = { beacon: 'absent', misses: 0 };
       }
       networkKey.current = key;
       void refreshConnectivity();
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void refreshConnectivity();
+      if (AppState.currentState === 'active') void refreshConnectivity({ followUp: false });
     }, PROBE_INTERVAL_MS);
-    return () => { unsubscribe(); clearInterval(timer); };
+    // Coming back from Settings (for example after turning Private DNS to Automatic) checks again at once.
+    let lastState = AppState.currentState;
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && lastState !== 'active') void refreshConnectivity();
+      lastState = next;
+    });
+    return () => { unsubscribe(); clearInterval(timer); appState.remove(); };
   }, [refreshConnectivity]);
 
   const connectivity = useMemo(() => {
@@ -266,19 +361,41 @@ export function ShellProvider({ children }: { children: ReactNode }) {
           router.navigate(meshSectionRoute(intent.section));
           return { requestId: meta.requestId, status: 'opened' };
         }
+        if (intent.kind === 'identity.authorizeRequest') {
+          const allowedOrigins = MEMBER_SIGNING[meta.caller];
+          if (!allowedOrigins) return { requestId: meta.requestId, status: 'denied', reason: 'capability-not-granted' };
+          const bodySha256 = await digestStringAsync(CryptoDigestAlgorithm.SHA256, intent.body);
+          const authorization = await authorizeRequest(meta.caller, { ...intent, bodySha256, allowedOrigins });
+          return { requestId: meta.requestId, status: 'completed', data: { kind: 'identity.authorization', authorization } };
+        }
+        if (intent.kind === 'media.taskPhoto') return taskPhoto(intent, meta.requestId);
+        if (intent.kind === 'fund.passkey') return fundPasskey(intent.challenge, meta.requestId);
+        if (intent.kind === 'fund.openWebsite') {
+          await Linking.openURL(FUND_ORIGIN + (intent.page === 'link' ? '/?app-link=1' : '/'));
+          return { requestId: meta.requestId, status: 'opened' };
+        }
         if (intent.kind === 'profile.read') {
           const nickname = setupRef.current.nickname;
           if (!nickname) return { requestId: meta.requestId, status: 'unavailable', reason: 'no-profile' };
           return { requestId: meta.requestId, status: 'profile', profile: { nickname, npub: npubRef.current } };
+        }
+        if (intent.kind === 'wallet.contactAddress') {
+          // The address the Wallet last reported (#148); the Wallet itself need not be open.
+          const address = walletContactAddress.current();
+          if (!address) return { requestId: meta.requestId, status: 'unavailable', reason: 'no-address' };
+          return { requestId: meta.requestId, status: 'address', address };
         }
         if (intent.kind === 'notify.local') {
           // The user's onboarding choice wins over a permission granted some other way.
           if (setupRef.current.notifications !== 'allowed') {
             return { requestId: meta.requestId, status: 'unavailable', reason: 'notifications-off' };
           }
+          // Profile → Notifications: Chat and the Wallet each have their own switch and sound.
+          const policy = notificationPolicy(settingsRef.current, meta.caller);
+          if (!policy.show) return { requestId: meta.requestId, status: 'unavailable', reason: 'notifications-off' };
           const sender = registry.get(meta.caller)?.manifest.displayName[setupRef.current.locale] ?? meta.caller;
           try {
-            const shown = await showLocalNotification(sender, intent.title, intent.body, { open: 'app', id: meta.caller });
+            const shown = await showLocalNotification(sender, intent.title, intent.body, { open: 'app', id: meta.caller }, policy.sound);
             if (shown !== 'shown') return { requestId: meta.requestId, status: 'unavailable', reason: 'notifications-off' };
             recordAlert({
               id: typeof meta.requestId === 'string' ? meta.requestId : randomUUID(),
@@ -327,6 +444,40 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     identityError,
     ensureIdentity,
     updateSetup: (patch) => persistSetup({ ...setup, ...patch }),
+    updateProfile: async ({ avatarId, avatarMotion }) => {
+      if (avatarId !== undefined && avatarId !== null && !AVATAR_ID.test(avatarId)) throw new Error('unknown avatar');
+      await persistSetup({
+        ...setup,
+        ...(avatarId !== undefined ? { avatarId } : {}),
+        ...(avatarMotion !== undefined ? { avatarMotion } : {}),
+      });
+    },
+    markIdentityBackedUp: () => persistSetup({ ...setup, identityBackedUp: true }),
+    restoreIdentity: async (nsec) => {
+      if (setup.completed) return { ok: false, reason: 'unavailable' };
+      const result = await restoreDeviceIdentity(nsec);
+      if (result.ok) {
+        setNpub(result.npub);
+        setIdentityError(null);
+        // Typed back from a backup, so it is backed up by definition.
+        await persistSetup({ ...setup, identityBackedUp: true });
+      }
+      return result;
+    },
+    settings,
+    updateSettings: async (patch) => {
+      const before = settingsRef.current;
+      const next = mergeSettings(before, patch);
+      applySettings(next);
+      await store.setItem('settings', JSON.stringify(next));
+      // Turning pass reminders off cancels the ones already scheduled; turning them back on
+      // reschedules on the next visit to Passes.
+      if (before.notify.passes && !next.notify.passes) await refreshPassReminders([], strings[setup.locale]);
+    },
+    resetSettings: async () => {
+      applySettings(DEFAULT_SETTINGS);
+      await store.removeItem('settings');
+    },
     resetSetup: async () => {
       const { failed } = await identityLifecycle.end({ timeoutMs: IDENTITY_END_TIMEOUT_MS });
       try {
@@ -336,10 +487,16 @@ export function ShellProvider({ children }: { children: ReactNode }) {
           store.removeItem('crashes'),
           store.removeItem('alertLog'),
           store.removeItem('lastPackage'),
+          store.removeItem('settings'),
+          walletContactAddress.clear(),
           resetIdentity(),
           clearMeshCredentials(),
         ]);
-        await Promise.all(registry.features.map((f) => wipeNamespace(f.manifest.isolation.storageNamespace)));
+        await Promise.all(registry.features.map(async (f) => {
+          const namespace = f.manifest.isolation.storageNamespace;
+          if (MEMBER_SIGNING[f.manifest.id]) await secureStorage(namespace).removeItem('app-session');
+          await wipeNamespace(namespace);
+        }));
         await wipeAllVaults();
         await wipeAllFeatureData();
       } finally {
@@ -352,6 +509,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         setAlertLog([]);
         setNpub(null);
         setIdentityError(null);
+        applySettings(DEFAULT_SETTINGS);
       }
       if (failed.length > 0) {
         Alert.alert(strings[setup.locale].dataNotCleared);
@@ -360,6 +518,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     connectivity,
     probing,
     meshAlert,
+    meshDnsFix,
     refreshConnectivity,
     markMeshAttested: () => setProbes((p) => ({ ...p, meshAttested: true })),
     simulatedMesh: DIAGNOSTICS_BUILD && simulatedMesh,

@@ -1383,7 +1383,7 @@ describe("PinScreen SetPin: the compulsory PIN", () => {
     jest.restoreAllMocks()
   })
 
-  const renderRequired = () =>
+  const renderRequired = (then?: "backup") =>
     render(
       <ContextForScreen>
         <PinScreen
@@ -1391,7 +1391,7 @@ describe("PinScreen SetPin: the compulsory PIN", () => {
             {
               key: "pin",
               name: "pin",
-              params: { screenPurpose: PinScreenPurpose.SetPin, isRequired: true },
+              params: { screenPurpose: PinScreenPurpose.SetPin, isRequired: true, then },
             } as RouteProp<RootStackParamList, "pin">
           }
         />
@@ -1422,6 +1422,19 @@ describe("PinScreen SetPin: the compulsory PIN", () => {
     expect(mockSetAppUnlocked).toHaveBeenCalledTimes(1)
     expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: "Primary" }] })
     expect(mockGoBack).not.toHaveBeenCalled()
+  })
+
+  it("opens the backup chooser on top of home when the wallet was just created", async () => {
+    renderRequired("backup")
+    await flushEffects()
+
+    await enterPin("4321")
+    await enterPin("4321")
+
+    expect(mockReset).toHaveBeenCalledWith({
+      index: 1,
+      routes: [{ name: "Primary" }, { name: "selfCustodialBackupMethod" }],
+    })
   })
 
   it("stays put when the PIN could not be stored", async () => {

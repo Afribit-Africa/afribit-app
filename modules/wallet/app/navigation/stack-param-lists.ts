@@ -108,6 +108,9 @@ export type RootStackParamList = {
     /** SetPin only: the PIN is compulsory (W-D11). The screen offers no way back and,
      *  once the PIN is stored, finishes the unlock and opens the home screen. */
     isRequired?: boolean
+    /** Required SetPin only: open the backup chooser on top of home once the PIN is set,
+     *  because the wallet behind this PIN was just created and is not backed up yet. */
+    then?: "backup"
     /** ChallengePin only. Function params are non-serializable (the same accepted
      *  trade-off as selectionScreen.onSelect) and are dropped on state rehydration,
      *  so both stay optional and every call is optional-chained. */

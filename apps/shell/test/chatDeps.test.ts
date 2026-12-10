@@ -8,6 +8,7 @@ import { createChatDeps, type ChatNatives } from '../src/chat/chatDeps';
 // below loads it for real, so those edges are faked here (C1).
 vi.mock('@afribit/feature-chat', () => ({ default: () => null, createChatRuntime: () => ({}) }));
 vi.mock('@unomed/react-native-matrix-sdk', () => ({}));
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
 vi.mock('expo-router', () => ({ router: { push: vi.fn(), back: vi.fn() } }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.4.2' } } }));
 vi.mock('expo-crypto', () => ({

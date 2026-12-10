@@ -1,0 +1,9 @@
+# Afribit Fund member access
+
+Fund uses the device’s Afribit identity and Afribit app protection. The member API accepts NIP-98 only at identity endpoints and issues a short-lived bearer session with member-only routes. Fund web cookie sessions continue to govern administration and signer actions.
+
+A member can link a web account before creating a new record. The link requires either a Fund passkey assertion bound to the same Afribit key or a one-time code issued from the authenticated Fund site. A unique identity-to-member mapping rejects conflicts. Fund does not change the member’s clan, roles or records during linking.
+
+The shell owns the passkey prompt for `fund.afribit.africa` and the external website handoff. Approvals and signing stay in the web flow. For a Lightning repayment, the app requests an invoice through the existing treasury worker and passes it to Wallet for confirmation. Fund’s repayment record supplies status.
+
+Before publishing, the owner must fill and publish the Android Digital Asset Links and Apple associated-domain files, configure the corresponding Android WebAuthn origins, apply the Fund database migration and reapply its runtime role grants. The preview and production Android certificates must match their installed APKs. The Apple Team ID must match the signing account. Publish the completed [Android](fund-associations/assetlinks.json.template) and [Apple](fund-associations/apple-app-site-association.template) files under `/.well-known/` on the Fund host. The Android WebAuthn setting `CLANS_FUND_APP_ANDROID_ORIGINS` is a JSON list of `android:apk-key-hash:` origins formed by base64url-encoding the bytes of each approved SHA-256 fingerprint without padding. The existing 0.3.0-rc8 preview artifact uses an Android debug certificate. Verify the release signer before associating either package.

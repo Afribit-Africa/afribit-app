@@ -6,6 +6,7 @@ import {
   cleanPhoneInput,
   createMeshBuy,
   isKenyanPhone,
+  MESH_PASS_URL,
   meshPayUrl,
   packageDataText,
   packageDurationText,
@@ -140,7 +141,9 @@ describe('wallet hand-off', () => {
       kind: 'waiting',
       wallet: { kind: 'unavailable', reason: 'no-wallet' },
     });
-    expect(meshPayUrl('p1')).toBe('https://wifi.afribit.africa/pay/p1');
+    expect(meshPayUrl('p1')).toBe('https://wifi.afribit.africa/pay/p1?from=afribit');
+    expect(meshPayUrl('a/b')).toBe('https://wifi.afribit.africa/pay/a%2Fb?from=afribit');
+    expect(MESH_PASS_URL).toBe('https://wifi.afribit.africa/?from=afribit');
   });
 
   it("shows the wallet's reason when the hand-off is denied", async () => {

@@ -1,16 +1,20 @@
-import { assertAllowedRequest, hexToBytes, nip98Event, nip98EventId, nip98Header, npubFromPublicKey } from '@afribit/kernel';
+import './cryptoGlobal';
+import { assertAllowedRequest, hexToBytes, nip98Event, nip98EventId, nip98Header, npubFromPublicKey, nsecFromSecretKey, secretKeyFromNsec, type Nip98Tag } from '@afribit/kernel';
 import { schnorr } from '@noble/curves/secp256k1.js';
-import { getRandomBytes } from 'expo-crypto';
+import { getRandomBytes, randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { CHAT_GATE_ORIGINS } from './chatOrigins';
+import { fetchMeshProof } from './connectivity';
+import { MEMBER_AUTH_PATHS, MEMBER_SIGNING } from './memberOrigins';
+import { RAMP_ORIGIN, RAMP_PATHS } from './rampOrigins';
 
 /**
  * The shell owns the device Nostr key (S-09). It is created once, kept in the
  * OS keychain under a shell-only service, and never leaves the shell: features
  * only ever receive the npub through the broker's profile.read.
  *
- * The secret is never logged, never put in React state, never sent through the
- * broker, and no function here returns it.
+ * The secret is never logged, never sent through the broker, and only one function
+ * here returns it: `revealIdentityBackup`, for the shell's own backup screen.
  */
 const SECRET_KEY = 'nostr.secret.v1';
 const HEX32 = /^[0-9a-f]{64}$/;
@@ -100,6 +104,39 @@ export function ensureIdentity(): Promise<IdentityResult> {
   return inFlight;
 }
 
+/**
+ * The device key as an `nsec`, for the Profile → Recovery key screen ONLY. That screen asks for the
+ * device lock first, blocks screen capture while it is shown, and drops the value when the app
+ * leaves the foreground. Nothing else may call this: features never see the secret (S-09).
+ */
+export async function revealIdentityBackup(): Promise<string> {
+  const stored = await SecureStore.getItemAsync(SECRET_KEY, OPTIONS);
+  if (stored === null) throw new Error('identity is not set up');
+  if (npubFromStoredSecret(stored) === null) throw new Error('identity key is corrupt');
+  return nsecFromSecretKey(stored);
+}
+
+export type RestoreResult = IdentityResult | { readonly ok: false; readonly reason: 'invalid' };
+
+/**
+ * "I already have an identity": replaces the device key with one the person typed back from an
+ * earlier backup. Onboarding only: the caller must refuse once setup is complete, since anything
+ * signed up with the old key (Chat, Fund, the ramp) would stop recognising this phone.
+ */
+export async function restoreIdentity(input: string): Promise<RestoreResult> {
+  const hex = secretKeyFromNsec(input);
+  const npub = hex === null ? null : npubFromStoredSecret(hex);
+  if (hex === null || npub === null) return { ok: false, reason: 'invalid' };
+  // A key being created right now must land first, or it would overwrite the restored one.
+  if (inFlight !== null) await inFlight.catch(() => undefined);
+  try {
+    await SecureStore.setItemAsync(SECRET_KEY, hex, OPTIONS);
+  } catch {
+    return { ok: false, reason: 'unavailable' };
+  }
+  return { ok: true, npub };
+}
+
 /** Deletes the device key ("Reset setup"). */
 export async function resetIdentity(): Promise<void> {
   await SecureStore.deleteItemAsync(SECRET_KEY, OPTIONS);
@@ -110,8 +147,33 @@ export function shortNpub(npub: string): string {
   return `${npub.slice(0, 9)}…${npub.slice(-4)}`;
 }
 
-/** The allow-list each feature may sign against. A feature outside this map gets no signature. */
-const SIGNING_ORIGINS: Readonly<Record<string, readonly string[]>> = { chat: CHAT_GATE_ORIGINS };
+/**
+ * The allow-list each feature may sign against. A feature outside this map gets no signature.
+ * `wallet` is signed only by the shell's own ramp client, never through the broker.
+ */
+const SIGNING_ORIGINS: Readonly<Record<string, readonly string[]>> = { chat: CHAT_GATE_ORIGINS, wallet: [RAMP_ORIGIN], ...MEMBER_SIGNING };
+const SIGNING_PATHS: Readonly<Record<string, readonly string[]>> = { wallet: RAMP_PATHS, ...MEMBER_AUTH_PATHS };
+
+/**
+ * Thrown when Chat cannot get a mesh proof. The gate refuses every signed request
+ * without the `afribit.mesh` tag, so the caller must fail the request, not send it.
+ */
+export class MeshProofUnavailableError extends Error {
+  constructor() {
+    super('not on the mesh');
+    this.name = 'MeshProofUnavailableError';
+  }
+}
+
+/**
+ * The `afribit.mesh` tag for one Chat request: a fresh proof from the controller,
+ * fetched per request so its nonce is new, or a typed refusal off the mesh.
+ */
+async function meshProofTag(pubkey: string): Promise<readonly Nip98Tag[]> {
+  const proof = await fetchMeshProof(pubkey);
+  if (proof === null) throw new MeshProofUnavailableError();
+  return [['afribit.mesh', JSON.stringify(proof)]];
+}
 
 /** A request to sign. `bodySha256` is the lowercase-hex SHA-256 of the JSON body. */
 export interface AuthorizeRequest {
@@ -128,13 +190,22 @@ export interface AuthorizeRequest {
  * only ever sees the header. The origin is checked against the caller's allow-list, capped by
  * the feature's own policy, before any signing happens.
  *
- * Throws when the feature has no policy, the origin is not allowed, or the key is missing or
- * corrupt: the caller must fail the request rather than send it unsigned.
+ * Chat requests also carry a fresh `afribit.mesh` proof from the mesh controller (CR-3b),
+ * bound into the signed event before its id is computed. Off the mesh there is no proof and
+ * the request is refused.
+ *
+ * Throws when the feature has no policy, the origin is not allowed, the key is missing or
+ * corrupt, or Chat has no proof: the caller must fail the request rather than send it unsigned.
  */
 export async function authorizeRequest(featureId: string, request: AuthorizeRequest): Promise<string> {
   const policy = SIGNING_ORIGINS[featureId];
   if (!policy) throw new Error(`identity signing is not enabled for feature ${featureId}`);
   assertAllowedRequest(request.url, request.allowedOrigins.filter((origin) => policy.includes(origin)));
+
+  if (featureId !== 'chat') {
+    const url = new URL(request.url);
+    if (url.search || !SIGNING_PATHS[featureId]?.includes(url.pathname)) throw new Error('identity endpoint is not allowed');
+  }
 
   const stored = await SecureStore.getItemAsync(SECRET_KEY, OPTIONS);
   if (stored === null) throw new Error('identity is not set up');
@@ -142,7 +213,8 @@ export async function authorizeRequest(featureId: string, request: AuthorizeRequ
   const secret = hexToBytes(stored);
 
   const pubkey = publicKeyHex(secret);
-  const event = nip98Event({ url: request.url, method: request.method, bodySha256: request.bodySha256, createdAt: Math.floor(Date.now() / 1000) });
+  const extraTags: readonly Nip98Tag[] = featureId === 'chat' ? await meshProofTag(pubkey) : [['nonce', randomUUID()]];
+  const event = nip98Event({ url: request.url, method: request.method, bodySha256: request.bodySha256, createdAt: Math.floor(Date.now() / 1000) }, extraTags);
   const id = nip98EventId(event, pubkey);
   const sig = toHex(schnorr.sign(hexToBytes(id), secret));
   return nip98Header({ ...event, id, pubkey, sig });

@@ -1,6 +1,13 @@
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { describe, expect, it } from 'vitest';
-import { applyDiff, createNativeMatrixPort, initialsOf, MatrixAdapterError, projectItem, storePath, type NativeMatrixDeps } from '../src/chat/nativeMatrix';
+import { applyDiff, createNativeMatrixPort, initialsOf, MatrixAdapterError, PAY_EVENT, PHOTO_PLACEHOLDER_BLURHASH, projectItem, storePath, type NativeMatrixDeps } from '../src/chat/nativeMatrix';
+import { STORAGE_KEY_PATTERN } from '@afribit/feature-sdk';
+
+/** The shell's secure storage refuses keys outside STORAGE_KEY_PATTERN; so does this fake. */
+function keyOk(name: string): string {
+  if (!STORAGE_KEY_PATTERN.test(name)) throw new Error('invalid key');
+  return name;
+}
 
 const SESSION = { homeserver: 'https://chat.mesh.test', userId: '@a_1:chat.mesh.test', deviceId: 'DEV1', accessToken: 'token' };
 const ROOM = '!r:chat.mesh.test';
@@ -19,19 +26,36 @@ function textItem(body: string, opts: { own?: boolean; txn?: string; eventId?: s
   return { asEvent: () => event };
 }
 
+/** Someone else's photo in the SDK's tagged-enum shape; the source stands for the encrypted file. */
+function imageItem(eventId: string, info: { mimetype?: string; width?: bigint; height?: bigint; size?: bigint }, caption?: string) {
+  const image = {
+    filename: 'p.jpg', ...(caption ? { caption } : {}), info,
+    source: { url: () => `mxc://chat.mesh.test/${eventId}`, toJson: () => '{"file":{"key":"SECRETKEY"}}' },
+  };
+  const event = {
+    eventOrTransactionId: { tag: 'EventId', inner: { eventId } }, sender: '@b:chat.mesh.test', senderProfile: { tag: 'Ready', inner: { displayName: 'Bee' } },
+    isOwn: false, timestamp: 2000n, readReceipts: new Map(), localSendState: undefined,
+    content: { tag: 'MsgLike', inner: { content: { kind: { tag: 'Message', inner: { content: { msgType: { tag: 'Image', inner: { content: image } } } } } } } },
+  };
+  return { asEvent: () => event };
+}
+
 type Delegate = Record<string, (...args: unknown[]) => void>;
 
 function fakeSdk() {
   const timelineListeners: Listener[] = [];
   const calls: string[] = [];
   const images: unknown[][] = [];
-  const identities = new Map<string, { masterKey: string | undefined; verified: boolean }>([
+  const media = new Map<string, Uint8Array>();
+  const flags = { e2eeWaited: false };
+  const identities = new Map<string, { masterKey: string | undefined; verified: boolean; violation?: boolean }>([
     [SESSION.userId, { masterKey: 'OWNMASTERKEY0123456789abcdefghijklmnopqrstu', verified: true }],
     ['@b:chat.mesh.test', { masterKey: 'BEEMASTERKEY0123456789abcdefghijklmnopqrstu', verified: false }],
   ]);
   let delegate: Delegate | undefined;
+  let delegateSets = 0;
   const controller = {
-    setDelegate: (d: Delegate | undefined) => { delegate = d; },
+    setDelegate: (d: Delegate | undefined) => { delegate = d; delegateSets += 1; },
     requestUserVerification: async (u: string) => { calls.push(`request ${u}`); },
     startSasVerification: async () => { calls.push('sas'); },
     approveVerification: async () => { calls.push('approve'); },
@@ -47,7 +71,13 @@ function fakeSdk() {
     sendReadReceipt: async () => undefined,
     sendImage: (...args: unknown[]) => { images.push(args); return { join: async () => undefined, cancel() {} }; },
   };
-  const room = { id: () => ROOM, roomInfo: async () => info, subscribeToRoomInfoUpdates: () => ({ cancel() {} }), timeline: async () => timeline, inviteUserById: async () => undefined, leave: async () => undefined };
+  /** Room state by "type|stateKey", as JSON content. */
+  const roomState = new Map<string, string>();
+  const stateWrites: string[][] = [];
+  const room = {
+    id: () => ROOM, roomInfo: async () => info, subscribeToRoomInfoUpdates: () => ({ cancel() {} }), timeline: async () => timeline, inviteUserById: async () => undefined, leave: async () => undefined,
+    sendStateEventRaw: async (type: string, key: string, content: string) => { stateWrites.push([type, key, content]); roomState.set(`${type}|${key}`, content); return '$state'; },
+  };
   const syncService = { start: async () => undefined, stop: async () => undefined, roomListService: () => ({ allRooms: async () => ({ entriesWithDynamicAdapters: () => ({ controller: () => ({ setFilter: () => true }), entriesStream: () => ({ cancel() {} }) }) }) }) };
   const client = {
     restoreSession: async () => undefined, deviceId: () => 'DEV1', userId: () => SESSION.userId, syncService: () => ({ finish: async () => syncService }),
@@ -55,8 +85,13 @@ function fakeSdk() {
     displayName: async () => '', setDisplayName: async () => undefined, ignoreUser: async () => undefined, createRoom: async () => ROOM,
     encryption: () => ({
       recoveryState: () => 2, backupExistsOnServer: async () => false, recover: async () => undefined, enableRecovery: async () => 'k',
-      userIdentity: async (u: string) => { const i = identities.get(u); return i ? { masterKey: () => i.masterKey, isVerified: () => i.verified } : undefined; },
+      waitForE2eeInitializationTasks: async () => { flags.e2eeWaited = true; },
+      userIdentity: async (u: string) => {
+        const i = identities.get(u);
+        return i ? { masterKey: () => i.masterKey, isVerified: () => i.verified, hasVerificationViolation: () => Boolean(i.violation) } : undefined;
+      },
     }),
+    getMediaContent: async (source: { url(): string }) => { const bytes = media.get(source.url()); if (!bytes) throw new Error('404'); return bytes.slice().buffer; },
     getSessionVerificationController: async () => controller,
   };
   const builder = (): unknown => { const proxy: unknown = new Proxy({}, { get: (_t, key) => (key === 'build' ? async () => client : key === 'then' ? undefined : () => proxy) }); return proxy; };
@@ -69,14 +104,22 @@ function fakeSdk() {
     UploadSource: { File: { new: (x: { filename: string }) => ({ tag: 'File', inner: x }) } },
   };
   const emit = (name: string, ...args: unknown[]) => delegate?.[name]?.(...args);
-  return { sdk, sent, calls, images, identities, emit, hasDelegate: () => !!delegate, push: (diffs: unknown[]) => { for (const l of timelineListeners) l.onUpdate(diffs); } };
+  /** The homeserver's GET /rooms/{id}/state/{type}/{key}, over the fake room state. */
+  const requests: { url: string; init: { headers: Record<string, string>; redirect: string } }[] = [];
+  const fetch: NonNullable<NativeMatrixDeps['fetch']> = async (url, init) => {
+    requests.push({ url, init });
+    const m = /\/rooms\/([^/]+)\/state\/([^/]+)\/([^/]+)$/.exec(url);
+    const content = m && decodeURIComponent(m[1]!) === ROOM ? roomState.get(`${m[2]}|${decodeURIComponent(m[3]!)}`) : undefined;
+    return content === undefined ? { status: 404, ok: false, json: async () => ({ errcode: 'M_NOT_FOUND' }) } : { status: 200, ok: true, json: async () => JSON.parse(content) as unknown };
+  };
+  return { sdk, info, sent, calls, images, identities, media, flags, emit, roomState, stateWrites, fetch, requests, hasDelegate: () => !!delegate, delegateSets: () => delegateSets, push: (diffs: unknown[]) => { for (const l of timelineListeners) l.onUpdate(diffs); } };
 }
 
 function deps(sdk: unknown, store = new Map<string, string>(), removed: string[] = []): NativeMatrixDeps {
   let counter = 0;
   return {
     loadSdk: async () => sdk as never,
-    secrets: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); }, remove: async (n) => { store.delete(n); } },
+    secrets: { get: async (n) => store.get(keyOk(n)) ?? null, put: async (n, v) => { store.set(keyOk(n), v); }, remove: async (n) => { store.delete(keyOk(n)); } },
     aead: { seal: (k, n, p, ad) => xchacha20poly1305(k, n, ad).encrypt(p), open: (k, n, s, ad) => xchacha20poly1305(k, n, ad).decrypt(s) },
     randomBytes: (len) => Uint8Array.from({ length: len }, () => (counter++ * 37 + 11) & 0xff),
     removeDir: async (p) => { removed.push(p); },
@@ -110,6 +153,14 @@ describe('projectItem', () => {
     const notText = textItem('x') as { asEvent(): { content: unknown } };
     notText.asEvent().content = { tag: 'MsgLike', inner: { content: { kind: { tag: 'UnableToDecrypt' } } } };
     expect(projectItem(ROOM, notText as never)).toBeNull();
+  });
+
+  it('turns a photo into a message with its size and caption, and never exposes the encrypted source', () => {
+    const p = projectItem(ROOM, imageItem('$p', { mimetype: 'image/jpeg', width: 640n, height: 480n, size: 1234n }, 'At the market') as never);
+    expect(p?.message).toMatchObject({ id: '$p', text: 'At the market', image: { mimeType: 'image/jpeg', width: 640, height: 480, bytes: 1234 } });
+    expect(JSON.stringify(p?.message)).not.toMatch(/SECRETKEY|mxc:/);
+    expect(p?.imageSource?.url()).toBe('mxc://chat.mesh.test/$p');
+    expect(projectItem(ROOM, imageItem('$q', {}) as never)?.message).toMatchObject({ text: '', image: { mimeType: '' } });
   });
 
   it('follows an own message from local echo to sent or failed', () => {
@@ -147,6 +198,12 @@ describe('createNativeMatrixPort', () => {
     expect(await port.unseal(sealed, 'outbox:1')).toBe('secret text');
     await expect(port.unseal(sealed, 'outbox:2')).rejects.toBeInstanceOf(MatrixAdapterError);
     await expect(port.unseal(sealed.slice(0, -2) + 'AA', 'outbox:1')).rejects.toBeInstanceOf(MatrixAdapterError);
+  });
+
+  it('waits for the SDK to set up this account’s identity before Chat uses it', async () => {
+    const fake = fakeSdk();
+    await openPort(fake);
+    expect(fake.flags.e2eeWaited).toBe(true);
   });
 
   it('refuses to open a store recorded for another identity', async () => {
@@ -224,6 +281,36 @@ describe('createNativeMatrixPort', () => {
 const emojiData = { tag: 'Emojis', inner: { emojis: ['🐶', '🔑', '🌵', '🎸', '🚀', '⚓', '🍎'].map((symbol, i) => ({ symbol: () => symbol, description: () => `e${i}` })), indices: new ArrayBuffer(7) } };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+describe('a direct room this phone opens', () => {
+  it('is direct with its contact straight away, before the SDK flags it from sync', async () => {
+    const fake = fakeSdk();
+    // The SDK only learns the room is direct when m.direct comes back through sync.
+    Object.assign(fake.info, { isDirect: false, heroes: [], displayName: 'Virtual Phone' });
+    const port = createNativeMatrixPort(deps(fake.sdk));
+    let latest: readonly { id: string; kind: string; peerUserId?: string }[] = [];
+    port.subscribe((rooms) => { latest = rooms; });
+    await port.open({ dataDir: '/d/', owner: 'npub1a', session: SESSION });
+    await port.sync();
+    expect(latest[0]).toMatchObject({ id: ROOM, kind: 'group' });
+
+    await port.createEncryptedRoom('', ['@b:chat.mesh.test'], false);
+    expect(latest[0]).toMatchObject({ id: ROOM, kind: 'direct', peerUserId: '@b:chat.mesh.test' });
+  });
+
+  it('leaves a group as a group', async () => {
+    const fake = fakeSdk();
+    Object.assign(fake.info, { isDirect: false, heroes: [] });
+    const port = createNativeMatrixPort(deps(fake.sdk));
+    let latest: readonly { kind: string; peerUserId?: string }[] = [];
+    port.subscribe((rooms) => { latest = rooms; });
+    await port.open({ dataDir: '/d/', owner: 'npub1a', session: SESSION });
+    await port.sync();
+    await port.createEncryptedRoom('Market', ['@b:chat.mesh.test', '@c:chat.mesh.test'], true);
+    expect(latest[0]).toMatchObject({ kind: 'group' });
+    expect(latest[0]?.peerUserId).toBeUndefined();
+  });
+});
+
 async function openPort(fake: ReturnType<typeof fakeSdk>, extra: Partial<NativeMatrixDeps> = {}) {
   const port = createNativeMatrixPort({ ...deps(fake.sdk), verificationTimeoutMs: 300, ...extra });
   await port.open({ dataDir: 'file:///data/chat/', owner: 'npub1owner', session: SESSION });
@@ -250,7 +337,39 @@ describe('emoji verification', () => {
     expect(fake.calls).toContain('approve');
     fake.emit('didFinish');
     await confirmed;
-    expect(fake.hasDelegate()).toBe(false);
+    // A late second callback (the SDK reports Done from both the request and the SAS) is ignored.
+    fake.emit('didFinish');
+    expect(fake.delegateSets()).toBe(1);
+  });
+
+  it('never replaces or clears the SDK delegate, which would deadlock with a callback in flight', async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake);
+    const first = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', emojiData);
+    const a = await first;
+    await port.confirmVerification(a.id, false);
+    const second = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', emojiData);
+    const b = await second;
+    expect(b.id).not.toBe(a.id);
+    expect(fake.delegateSets()).toBe(1);
+    expect(fake.hasDelegate()).toBe(true);
+  });
+
+  it('a callback after the flow ended reaches nobody', async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake);
+    const started = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', emojiData);
+    const challenge = await started;
+    await port.confirmVerification(challenge.id, false);
+    expect(() => { fake.emit('didCancel'); fake.emit('didFinish'); fake.emit('didAcceptVerificationRequest'); }).not.toThrow();
+    await tick();
+    expect(fake.calls.filter((c) => c === 'sas')).toHaveLength(0);
   });
 
   it('declines on a mismatch and trusts nothing', async () => {
@@ -347,6 +466,16 @@ describe('encrypted images', () => {
     expect(params.source.inner.filename).toBe('/cache/My Pic.jpg');
     expect(thumb).toBeUndefined();
     expect(info).toMatchObject({ width: 1600n, height: 900n, mimetype: 'image/jpeg', size: 200_000n });
+    // The SDK rejects an image with no blurhash (InvalidAttachmentData on the phone).
+    expect(info.blurhash).toBe(PHOTO_PLACEHOLDER_BLURHASH);
+  });
+
+  it('sends a well-formed placeholder blurhash', () => {
+    const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
+    const flag = digits.indexOf(PHOTO_PLACEHOLDER_BLURHASH[0]!);
+    const components = ((flag % 9) + 1) * (Math.floor(flag / 9) + 1);
+    expect([...PHOTO_PLACEHOLDER_BLURHASH].every((ch) => digits.includes(ch))).toBe(true);
+    expect(PHOTO_PLACEHOLDER_BLURHASH).toHaveLength(4 + 2 * components);
   });
 
   it('does nothing when the user cancels, and refuses anything over the limits', async () => {
@@ -370,3 +499,197 @@ describe('encrypted images', () => {
     await expect(port.sendEncryptedImage(ROOM, limits)).rejects.toMatchObject({ reason: 'no-media' });
   });
 });
+
+describe('contact verification status', () => {
+  type View = readonly { id: string; verification: string; messages: readonly { id: string; image?: unknown }[] }[];
+  async function watch(fake: ReturnType<typeof fakeSdk>, store = new Map<string, string>()) {
+    const port = createNativeMatrixPort({ ...deps(fake.sdk, store), verificationTimeoutMs: 300, trustSettleMs: 5 });
+    const seen: { latest: View } = { latest: [] };
+    port.subscribe((rooms) => { seen.latest = rooms as View; });
+    await port.open({ dataDir: '/d/', owner: 'npub1a', session: SESSION });
+    await port.sync();
+    return { port, seen };
+  }
+
+  it('shows a direct contact as unverified, verified, or changed, from the SDK identity', async () => {
+    const fake = fakeSdk();
+    const { seen } = await watch(fake);
+    expect(seen.latest[0]?.verification).toBe('unverified');
+
+    fake.identities.get('@b:chat.mesh.test')!.verified = true;
+    const fresh = await watch(fake);
+    expect(fresh.seen.latest[0]?.verification).toBe('verified');
+
+    fake.identities.get('@b:chat.mesh.test')!.verified = false;
+    fake.identities.get('@b:chat.mesh.test')!.violation = true;
+    const changed = await watch(fake);
+    expect(changed.seen.latest[0]?.verification).toBe('changed');
+  });
+
+  it('refreshes the status after a matching emoji check', async () => {
+    const fake = fakeSdk();
+    const { port, seen } = await watch(fake);
+    const started = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', { tag: 'Emojis', inner: { emojis: Array.from({ length: 7 }, (_, i) => ({ symbol: () => 'x', description: () => `e${i}` })) } });
+    const challenge = await started;
+    const confirmed = port.confirmVerification(challenge.id, true);
+    await tick();
+    fake.identities.get('@b:chat.mesh.test')!.verified = true;
+    fake.emit('didFinish');
+    await confirmed;
+    await tick();
+    expect(seen.latest[0]?.verification).toBe('verified');
+  });
+
+  it('shows verified after a finished check even while the SDK has not re-read the key (RC9)', async () => {
+    const fake = fakeSdk();
+    const store = new Map<string, string>();
+    const { port, seen } = await watch(fake, store);
+    const started = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', { tag: 'Emojis', inner: { emojis: Array.from({ length: 7 }, (_, i) => ({ symbol: () => 'x', description: () => `e${i}` })) } });
+    const challenge = await started;
+    const confirmed = port.confirmVerification(challenge.id, true);
+    await tick();
+    fake.emit('didFinish');
+    await confirmed;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // The SDK still says unverified, as it did on the phone, but the check proved this key.
+    expect(fake.identities.get('@b:chat.mesh.test')!.verified).toBe(false);
+    expect(seen.latest[0]?.verification).toBe('verified');
+
+    // It survives a restart of Chat.
+    await port.stop();
+    expect((await watch(fake, store)).seen.latest[0]?.verification).toBe('verified');
+  });
+
+  it('shows changed when a checked contact later presents a different key', async () => {
+    const fake = fakeSdk();
+    const store = new Map<string, string>();
+    const { port } = await watch(fake, store);
+    const started = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', { tag: 'Emojis', inner: { emojis: Array.from({ length: 7 }, (_, i) => ({ symbol: () => 'x', description: () => `e${i}` })) } });
+    const confirmed = port.confirmVerification((await started).id, true);
+    await tick();
+    fake.emit('didFinish');
+    await confirmed;
+    await port.stop();
+
+    fake.identities.get('@b:chat.mesh.test')!.masterKey = 'NEWMASTERKEY0123456789abcdefghijklmnopqrstu';
+    expect((await watch(fake, store)).seen.latest[0]?.verification).toBe('changed');
+  });
+
+  it('does not remember a key when the check is declined or wiped', async () => {
+    const fake = fakeSdk();
+    const store = new Map<string, string>();
+    const { port } = await watch(fake, store);
+    const started = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', { tag: 'Emojis', inner: { emojis: Array.from({ length: 7 }, (_, i) => ({ symbol: () => 'x', description: () => `e${i}` })) } });
+    await port.confirmVerification((await started).id, false);
+    expect([...store.keys()].some((k) => k.includes('checked'))).toBe(false);
+
+    const again = port.beginVerification('@b:chat.mesh.test');
+    await tick();
+    fake.emit('didReceiveVerificationData', { tag: 'Emojis', inner: { emojis: Array.from({ length: 7 }, (_, i) => ({ symbol: () => 'x', description: () => `e${i}` })) } });
+    const confirmed = port.confirmVerification((await again).id, true);
+    await tick();
+    fake.emit('didFinish');
+    await confirmed;
+    expect([...store.keys()].some((k) => k.includes('checked'))).toBe(true);
+    await port.wipe();
+    expect(store.size).toBe(0);
+  });
+
+  it('names the missing identity instead of starting a check that cannot work', async () => {
+    const fake = fakeSdk();
+    const { port } = await watch(fake);
+    fake.identities.get('@b:chat.mesh.test')!.masterKey = undefined;
+    await expect(port.beginVerification('@b:chat.mesh.test')).rejects.toMatchObject({ reason: 'contact-no-identity' });
+    fake.identities.get(SESSION.userId)!.masterKey = undefined;
+    await expect(port.beginVerification('@b:chat.mesh.test')).rejects.toMatchObject({ reason: 'no-identity' });
+    expect(fake.calls.filter((c) => c.startsWith('request'))).toEqual([]);
+  });
+});
+
+describe('received photos', () => {
+  const limits = { maxBytes: 1000, allowedTypes: ['image/jpeg', 'image/png'] };
+
+  it('decrypts a photo through the SDK into a data URI, within the limits', async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake);
+    fake.media.set('mxc://chat.mesh.test/$p', Uint8Array.from([0xff, 0xd8, 0xff, 0x00]));
+    fake.push([{ tag: 'PushBack', inner: { value: imageItem('$p', { mimetype: 'image/jpeg', size: 4n }) } }]);
+    expect(await port.loadImage(ROOM, '$p', limits)).toBe('data:image/jpeg;base64,/9j/AA==');
+  });
+
+  it('refuses a type or size outside the limits, before and after download', async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake);
+    fake.media.set('mxc://chat.mesh.test/$big', new Uint8Array(1001));
+    fake.media.set('mxc://chat.mesh.test/$lied', new Uint8Array(1001));
+    fake.push([{ tag: 'Append', inner: { values: [
+      imageItem('$gif', { mimetype: 'image/gif', size: 10n }),
+      imageItem('$big', { mimetype: 'image/png', size: 1001n }),
+      imageItem('$lied', { mimetype: 'image/png', size: 10n }),
+    ] } }]);
+    for (const id of ['$gif', '$big', '$lied']) await expect(port.loadImage(ROOM, id, limits)).rejects.toMatchObject({ reason: 'media-rejected' });
+    await expect(port.loadImage(ROOM, '$nothing', limits)).rejects.toMatchObject({ reason: 'no-image' });
+  });
+});
+
+describe('payment addresses in direct rooms (#148)', () => {
+  it('puts the own address into the direct room once, and again only when it changes', async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake, { fetch: fake.fetch });
+    await port.publishPayAddress('me@pay.afribit.africa');
+    await port.publishPayAddress('me@pay.afribit.africa');
+    expect(fake.stateWrites).toEqual([[PAY_EVENT, SESSION.userId, JSON.stringify({ v: 1, address: 'me@pay.afribit.africa' })]]);
+    await port.publishPayAddress('new@pay.afribit.africa');
+    await port.publishPayAddress(null);
+    expect(fake.stateWrites.map((w) => JSON.parse(w[2]!))).toEqual([{ v: 1, address: 'me@pay.afribit.africa' }, { v: 1, address: 'new@pay.afribit.africa' }, { v: 1 }]);
+  });
+
+  it('does not write when the room already holds the value (a restart)', async () => {
+    const fake = fakeSdk();
+    fake.roomState.set(`${PAY_EVENT}|${SESSION.userId}`, JSON.stringify({ v: 1, address: 'me@pay.afribit.africa' }));
+    const port = await openPort(fake, { fetch: fake.fetch });
+    await port.publishPayAddress('me@pay.afribit.africa');
+    expect(fake.stateWrites).toEqual([]);
+    expect(fake.requests[0]!.init.headers.Authorization).toBe(`Bearer ${SESSION.accessToken}`);
+    expect(fake.requests[0]!.init.redirect).toBe('error');
+  });
+
+  it('refuses to publish an invoice or junk', async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake, { fetch: fake.fetch });
+    await expect(port.publishPayAddress('lnbc1qqqqqqqqqqqqqqqqqqqqqqqqqq')).rejects.toMatchObject({ reason: 'invalid-address' });
+    expect(fake.stateWrites).toEqual([]);
+  });
+
+  it("reads the contact's own entry, and gives null when it is missing or invalid", async () => {
+    const fake = fakeSdk();
+    const port = await openPort(fake, { fetch: fake.fetch });
+    expect(await port.contactAddress('@b:chat.mesh.test')).toBeNull();
+    fake.roomState.set(`${PAY_EVENT}|@b:chat.mesh.test`, JSON.stringify({ v: 1, address: 'settings/card' }));
+    expect(await port.contactAddress('@b:chat.mesh.test')).toBeNull();
+    fake.roomState.set(`${PAY_EVENT}|@b:chat.mesh.test`, JSON.stringify({ v: 1, address: 'bee@pay.afribit.africa' }));
+    expect(await port.contactAddress('@b:chat.mesh.test')).toBe('bee@pay.afribit.africa');
+    // Someone else's room entry is never read as this contact's.
+    expect(await port.contactAddress('@c:chat.mesh.test')).toBeNull();
+  });
+
+  it('gives no address for a contact whose keys changed', async () => {
+    const fake = fakeSdk();
+    fake.identities.get('@b:chat.mesh.test')!.violation = true;
+    fake.roomState.set(`${PAY_EVENT}|@b:chat.mesh.test`, JSON.stringify({ v: 1, address: 'bee@pay.afribit.africa' }));
+    const port = await openPort(fake, { fetch: fake.fetch });
+    const seen: unknown[] = [];
+    port.subscribe((rooms) => { seen.push(rooms); });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await port.contactAddress('@b:chat.mesh.test')).toBeNull();
+  });
+});
+

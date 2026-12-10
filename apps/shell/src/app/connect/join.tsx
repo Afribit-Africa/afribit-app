@@ -1,11 +1,11 @@
 import { Button, Card, Icon, Screen, StatusPill, Text, color, space } from '@afribit/design';
-import { parseAppJoinResponse, parseJoinLink } from '@afribit/kernel';
+import { parseJoinLink } from '@afribit/kernel';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { strings } from '../../i18n';
-import { loadMeshCredentials, saveMeshCredentials } from '../../shell/meshCredentials';
+import { redeemJoinLink } from '../../shell/meshJoin';
 import { useShell } from '../../shell/ShellProvider';
 
 /**
@@ -15,26 +15,6 @@ import { useShell } from '../../shell/ShellProvider';
  * returns, so later mesh calls can present this phone. If the router cannot take app sign-in,
  * the user is sent to the browser join flow, which already works.
  */
-const APP_JOIN_URL = 'https://wifi.afribit.africa/api/mesh/app/join';
-const JOIN_TIMEOUT_MS = 10_000;
-const MAX_ERROR_CHARS = 200;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-/** Reads the mesh service's `{ error }` text, if it sent one, and trims it for the card. */
-async function serverErrorText(r: Response): Promise<string | null> {
-  let body: unknown;
-  try {
-    body = await r.json();
-  } catch {
-    return null;
-  }
-  if (!isRecord(body) || typeof body.error !== 'string' || !body.error.trim()) return null;
-  return body.error.trim().slice(0, MAX_ERROR_CHARS);
-}
-
 type JoinState = 'review' | 'busy' | 'done' | 'restored' | 'not-ready' | 'denied';
 
 export default function Join() {
@@ -48,42 +28,18 @@ export default function Join() {
   const confirm = async () => {
     if (!link) return;
     setState('busy');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), JOIN_TIMEOUT_MS);
-    try {
-      const stored = await loadMeshCredentials();
-      const body: { ticket: string; session: string; deviceKey?: string } = { ticket: link.ticket, session: link.session };
-      if (stored) body.deviceKey = stored.deviceKey;
-      const r = await fetch(APP_JOIN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      if (r.ok) {
-        const raw: unknown = await r.json().catch(() => null);
-        const joined = parseAppJoinResponse(raw);
-        if (!joined) {
-          // A success we cannot read is a failure, never a stored credential.
-          setState('not-ready');
-          return;
-        }
-        await saveMeshCredentials({ session: link.session, deviceKey: joined.deviceKey });
-        shell.markMeshAttested();
-        setState(joined.restored || joined.grantId !== null ? 'restored' : 'done');
-        return;
-      }
-      if (r.status === 400 || r.status === 403) {
-        setServerError(await serverErrorText(r));
-        setState('denied');
-        return;
-      }
-      setState('not-ready');
-    } catch {
-      setState('not-ready');
-    } finally {
-      clearTimeout(timer);
+    const result = await redeemJoinLink(link);
+    if (result.kind === 'joined' || result.kind === 'restored') {
+      shell.markMeshAttested();
+      setState(result.kind === 'restored' ? 'restored' : 'done');
+      return;
     }
+    if (result.kind === 'denied') {
+      setServerError(result.error);
+      setState('denied');
+      return;
+    }
+    setState('not-ready');
   };
 
   const browser = () => {
@@ -110,7 +66,7 @@ export default function Join() {
           : <Button testID="join-confirm" label={t.joinConfirm} busy={state === 'busy'} onPress={() => void confirm()} />}
     >
       <View style={styles.hero}>
-        <Icon name="git-network-outline" size={40} tint={color.forest} />
+        <Icon name="git-network-outline" size={40} tint={color.accent} />
       </View>
       <Text variant="screen">{t.joinTitle}</Text>
       <Text variant="body" tone="muted">{t.joinBody}</Text>
@@ -127,5 +83,5 @@ export default function Join() {
 }
 
 const styles = StyleSheet.create({
-  hero: { width: 72, height: 72, borderRadius: 20, backgroundColor: color.forestTint, alignItems: 'center', justifyContent: 'center', marginTop: space.l },
+  hero: { width: 72, height: 72, borderRadius: 20, backgroundColor: color.accentTint, alignItems: 'center', justifyContent: 'center', marginTop: space.l },
 });

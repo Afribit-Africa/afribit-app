@@ -50,8 +50,15 @@ export function createChatHost(deps: ChatHostDeps): ChatHost {
       return Promise.resolve();
     },
     deferDeviceRevocation: (session) => deferDeviceRevocation(session),
-    async requestPayment(request) {
-      return chatPaymentOutcome(await deps.request({ kind: 'wallet.preparePayment', paymentRequest: request, purpose: 'manual' }));
+    async payContact(contact) {
+      return chatPaymentOutcome(await deps.request({ kind: 'wallet.payContact', contact }));
+    },
+    async createRequest({ amount, note }) {
+      return chatPaymentOutcome(await deps.request({ kind: 'wallet.createRequest', amount, ...(note ? { note } : {}) }));
+    },
+    async ownPayAddress() {
+      const outcome = await deps.request({ kind: 'wallet.contactAddress' });
+      return outcome.status === 'address' ? outcome.address : null;
     },
   };
 }

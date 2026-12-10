@@ -25,7 +25,7 @@ export function manifest(overrides: Record<string, unknown> = {}): Record<string
 }
 
 export const policy: ReleasePolicy = {
-  chat: { classification: 'B', allowedCapabilities: ['app.openService', 'wallet.preparePayment', 'wallet.payContact', 'wallet.createRequest', 'mesh.open', 'profile.read', 'notify.local'], enabled: true },
+  chat: { classification: 'B', allowedCapabilities: ['app.openService', 'wallet.preparePayment', 'wallet.payContact', 'wallet.createRequest', 'wallet.contactAddress', 'mesh.open', 'profile.read', 'notify.local'], enabled: true },
   wallet: { classification: 'A', allowedCapabilities: ['app.openService'], enabled: true },
   ai: { classification: 'B', allowedCapabilities: ['app.openService'], enabled: true },
   learn: { classification: 'C', allowedCapabilities: [], enabled: false },

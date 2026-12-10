@@ -1,4 +1,4 @@
-import type { ScopedStorage } from '@afribit/feature-sdk';
+import { STORAGE_KEY_PATTERN, type ScopedStorage } from '@afribit/feature-sdk';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 
@@ -9,7 +9,7 @@ import * as SQLite from 'expo-sqlite';
  * - Secure values use a keychain service unique to the namespace.
  * - Keys are validated so a feature cannot smuggle a path or another prefix.
  */
-const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const KEY = STORAGE_KEY_PATTERN;
 const MAX_VALUE = 256 * 1024;
 
 function checkKey(key: string): void {

@@ -83,6 +83,11 @@ export function effectivePassState(status: MeshPassStatus, countdown: PassCountd
   return state === 'active' && countdown.kind === 'expired' ? 'expired' : state;
 }
 
+/** Passes that are active right now by the phone's own clock (the reset flow's "what you will lose"). */
+export function countActivePasses(passes: readonly { readonly status: MeshPassStatus; readonly expiresAt: string | null }[], nowMs: number): number {
+  return passes.filter((p) => effectivePassState(p.status, passCountdown(p.expiresAt, nowMs)) === 'active').length;
+}
+
 /**
  * The "time left" line for a pass, or null when there is nothing to say. A pass with no usable
  * expiry has nothing to count down, and an expired one is already labelled by its state pill.

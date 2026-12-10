@@ -1,30 +1,16 @@
-import type { CapabilityIntent } from '@afribit/feature-sdk';
+import { PAYMENT_FORMS, PAYMENT_SCHEME_PREFIX as SCHEME_PREFIX, type CapabilityIntent } from '@afribit/feature-sdk';
 import type { WalletHandoff, WalletHandoffSource } from '@afribit/wallet-app';
 
 /** A hand-off older than this is dropped: the user moved on instead of opening the Wallet. */
 export const HANDOFF_TTL_MS = 2 * 60_000;
 
-/** BOLT11 invoice. */
-export const BOLT11 = /^ln(?:bc|tb|bcrt|tbs)[0-9a-z]{10,2040}$/i;
-/** LNURL (bech32). */
-export const LNURL = /^lnurl1[0-9a-z]{10,2040}$/i;
-/** Lightning address. */
-export const LIGHTNING_ADDRESS = /^[a-z0-9._-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+$/i;
-/** Segwit on-chain address. */
-export const SEGWIT_ADDRESS = /^(?:bc1|tb1|bcrt1)[0-9a-z]{8,87}$/i;
-/** Base58 on-chain address. */
-export const BASE58_ADDRESS = /^[123mn][1-9A-HJ-NP-Za-km-z]{25,39}$/;
-
-/** The Lightning destinations a `lightning:` or `lnurl:` link may carry. */
-export const LIGHTNING_FORMS: readonly RegExp[] = [BOLT11, LNURL, LIGHTNING_ADDRESS];
-
-/**
- * What the Wallet may be asked to open: a BOLT11 invoice, an LNURL, a Lightning address or an
+/*
+ * The payment shapes live in the feature SDK so the shell, the kernel and Chat share one check.
+ * What the Wallet may be asked to open is a BOLT11 invoice, an LNURL, a Lightning address or an
  * on-chain address. Only these shapes pass, so a feature cannot use a payment request
  * ("settings", "card/details", "x?y=1") to steer the Wallet to another screen.
  */
-const PAYMENT_FORMS: readonly RegExp[] = [...LIGHTNING_FORMS, SEGWIT_ADDRESS, BASE58_ADDRESS];
-const SCHEME_PREFIX = /^(?:lightning|bitcoin|lnurl):/i;
+export { BASE58_ADDRESS, BOLT11, LIGHTNING_ADDRESS, LIGHTNING_FORMS, LNURL, SEGWIT_ADDRESS } from '@afribit/feature-sdk';
 
 type SendHandoff = Extract<WalletHandoff, { readonly kind: 'send' }>;
 
@@ -106,4 +92,13 @@ export function createHandoffSlot(ttlMs: number = HANDOFF_TTL_MS): HandoffSlot {
       return () => { listeners.delete(listener); };
     },
   };
+}
+
+/**
+ * Onboarding's "Set up" (#150): open the Wallet and create the wallet there in one step. The
+ * Wallet only acts on it when it has no account; with one it just opens.
+ */
+export function startWalletSetup(slot: Pick<HandoffSlot, 'put'>, routes: { put(route: string): void }, now: number): void {
+  slot.put({ kind: 'create' }, now);
+  routes.put('/app/wallet');
 }

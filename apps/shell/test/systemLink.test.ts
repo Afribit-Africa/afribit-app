@@ -37,6 +37,40 @@ describe('walletHandoffForLink: accepted payment links', () => {
   }
 });
 
+describe('walletHandoffForLink: payment links sent to Afribit only', () => {
+  const accepted: ReadonlyArray<readonly [string, string]> = [
+    [`afribit:lightning:${BOLT11}`, BOLT11],
+    [`afribit://lightning:${BOLT11}`, BOLT11],
+    [`AFRIBIT:LIGHTNING:${BOLT11}`, BOLT11],
+    [`afribit:lnurl:${LNURL}`, LNURL],
+    [`afribit:bitcoin:${SEGWIT}`, SEGWIT],
+  ];
+
+  for (const [url, destination] of accepted) {
+    it(`opens a send to ${destination} for ${url}`, () => {
+      expect(walletHandoffForLink(url)).toEqual({ kind: 'send', destination });
+    });
+  }
+
+  it('holds a wrapped link to the same rules as a plain one', () => {
+    for (const url of ['afribit:lightning:settings', 'afribit:lightning:javascript:alert(1)', 'afribit:bitcoin:notanaddress', 'afribit:afribit:lightning:' + BOLT11]) {
+      expect(walletHandoffForLink(url), url).toBeNull();
+    }
+  });
+
+  it('leaves the shell links alone', () => {
+    expect(walletHandoffForLink('afribit://connect/passes')).toBeNull();
+    expect(usesPaymentScheme('afribit://connect/passes')).toBe(false);
+    expect(usesPaymentScheme('afribit:lightning:settings')).toBe(true);
+  });
+
+  it('opens the Wallet from the system link', () => {
+    setupStatus.set(true);
+    expect(redirectSystemPath({ path: `afribit://lightning:${BOLT11}`, initial: false })).toBe('/app/wallet');
+    expect(walletHandoff.take(Date.now())).toEqual({ kind: 'send', destination: BOLT11 });
+  });
+});
+
 describe('walletHandoffForLink: BIP21', () => {
   const queries = [
     'amount=1.5',

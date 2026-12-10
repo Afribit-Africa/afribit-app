@@ -19,6 +19,7 @@ import { usePinAttempts } from "./use-pin-attempts"
 import { Screen } from "../../components/screen"
 import useLogout from "../../hooks/use-logout"
 import { useLogoutAndRoute } from "../../hooks/use-logout-and-route"
+import { routesAfterRequiredPin } from "../../navigation/required-pin"
 import { RootStackParamList } from "../../navigation/stack-param-lists"
 import { PinScreenPurpose } from "../../utils/enum"
 import { sleep } from "../../utils/sleep"
@@ -47,6 +48,7 @@ export const PinScreen: React.FC<Props> = ({ route }) => {
     screenPurpose,
     isResume = false,
     isRequired = false,
+    then,
     onChallengeSuccess,
     onChallengeFailure,
   } = route.params
@@ -238,10 +240,12 @@ export const PinScreen: React.FC<Props> = ({ route }) => {
         await KeyStoreWrapper.clearPinFailureState()
         if (isRequired) {
           /** The compulsory PIN (W-D11) stood in front of the home screen; with it set,
-           *  this finishes the unlock the gate held back and opens what it would have. */
-          completeUnlock((coldStartRoute) =>
-            navigation.reset({ index: 0, routes: [{ name: coldStartRoute }] }),
-          )
+           *  this finishes the unlock the gate held back and opens what it would have,
+           *  with the backup chooser on top when the wallet was just created. */
+          completeUnlock((coldStartRoute) => {
+            const routes = routesAfterRequiredPin(coldStartRoute, then)
+            navigation.reset({ index: routes.length - 1, routes })
+          })
           return
         }
         navigation.goBack()

@@ -13,5 +13,13 @@ public class AfribitNetworkModule: Module {
     AsyncFunction("wifiGet") { (_ url: String, _ timeoutMs: Int, _ maxBytes: Int) -> [String: Any] in
       ["status": 0, "body": "", "onWifi": false, "tooLarge": false, "unsupported": true]
     }
+
+    AsyncFunction("meshDnsCheck") { (_ host: String, _ timeoutMs: Int) -> [String: Any] in
+      ["onWifi": false, "vpn": false, "wifiAnswer": [String](), "systemAnswer": [String](), "manufacturer": "Apple", "unsupported": true]
+    }
+
+    Function("openNetworkSettings") { (_ which: String) -> Bool in
+      false
+    }
   }
 }

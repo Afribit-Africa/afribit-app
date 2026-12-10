@@ -1,13 +1,10 @@
-import React, { useEffect, useState } from "react"
-import { View } from "react-native"
-import { RouteProp, useNavigation, useRoute } from "@react-navigation/native"
-import { NativeStackNavigationProp } from "@react-navigation/native-stack"
-import { makeStyles, Text } from "@rn-vui/themed"
+import React, { useState } from "react"
+import { Pressable, StyleSheet, View } from "react-native"
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native"
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 
-import { radius } from "@app/rne-theme/radius"
-import { GaloyPrimaryButton } from "@app/components/atomic/galoy-primary-button"
-import { OptionCard, OptionCardGroup } from "@app/components/option-card-group"
-import { Screen } from "@app/components/screen"
+import { Button, Divider, Icon, Text, color, radius, space, touchTarget, type IconName } from "@afribit/design"
+import { WalletSetupFrame } from "@app/components/wallet-setup-frame"
 import {
   ACCOUNT_OPTION_TO_FLOW,
   AccountOption,
@@ -21,177 +18,136 @@ import {
   RootStackParamList,
 } from "@app/navigation/stack-param-lists"
 import { AccountTypeMode } from "@app/types/account"
-import { testProps } from "@app/utils/testProps"
-import { staticSurface } from "@app/rne-theme/surfaces"
 
-import { PhoneLoginInitiateType } from "../phone-auth-screen"
+import { PhoneLoginInitiateType } from "../phone-auth-screen/phone-login-initiate-type"
 
-/** Ordered here rather than by the options list, so the cards keep a stable place. */
-const CARD_ORDER = [AccountOption.Custodial, AccountOption.SelfCustodial]
+const optionOrder = [AccountOption.SelfCustodial, AccountOption.Custodial]
 
 export const AccountTypeSelectionScreen: React.FC = () => {
-  const styles = useStyles()
   const { LL } = useI18nContext()
+  const copy = LL.WalletSetup
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
-  const route = useRoute<RouteProp<RootStackParamList, "accountTypeSelection">>()
-  const { mode } = route.params
-  const isCreateMode = mode === AccountTypeMode.Create
-  const { options, defaultSelected, selfCustodialTemporarilyDisabled } =
-    useAccountTypeOptions()
+  const { params } = useRoute<RouteProp<RootStackParamList, "accountTypeSelection">>()
+  const isCreate = params.mode === AccountTypeMode.Create
+  const { options, defaultSelected, selfCustodialTemporarilyDisabled } = useAccountTypeOptions()
   const { checkBlockReason, isChecking, isFirstSignupRuleReady } = useCreationBlock()
   const isMounted = useIsMounted()
-  const [selected, setSelected] = useState<AccountOption | null>(defaultSelected)
-
-  useEffect(() => {
-    if (defaultSelected && !selected) setSelected(defaultSelected)
-  }, [defaultSelected, selected])
+  const [selection, setSelection] = useState<AccountOption | null>(null)
+  const selfCustodyAvailable = options.includes(AccountOption.SelfCustodial)
+  const selected = selection && options.includes(selection)
+    ? selection
+    : defaultSelected ?? (isCreate && selfCustodyAvailable ? AccountOption.SelfCustodial : null)
 
   const handleContinue = async () => {
     if (!selected) return
-
-    if (isCreateMode) {
-      /** Self-custodial is answered after the mode screen instead: Anon reads no location
-       *  at all, and the mode is not chosen yet. */
-      if (selected === AccountOption.SelfCustodial) {
-        navigation.navigate("selfCustodialChooseExperience", {
-          onContinue: { route: ChooseExperienceContinueRoute.AcceptTerms },
-        })
-        return
+    if (!isCreate) {
+      if (selected === AccountOption.Custodial) {
+        navigation.navigate("login", { type: PhoneLoginInitiateType.Login })
+      } else {
+        navigation.navigate("selfCustodialRestoreMethod")
       }
-      const blockReason = await checkBlockReason(selected)
-      if (!isMounted()) return
-      if (blockReason) {
-        navigation.navigate("unsupportedRegion", { reason: blockReason })
-        return
-      }
-      navigation.navigate("acceptTermsAndConditions", {
-        flow: ACCOUNT_OPTION_TO_FLOW[selected],
-      })
       return
     }
 
-    if (selected === AccountOption.Custodial) {
-      navigation.navigate("login", {
-        type: PhoneLoginInitiateType.Login,
+    if (selected === AccountOption.SelfCustodial) {
+      navigation.navigate("selfCustodialChooseExperience", {
+        onContinue: { route: ChooseExperienceContinueRoute.AcceptTerms },
       })
       return
     }
-
-    navigation.navigate("selfCustodialRestoreMethod")
+    const blockReason = await checkBlockReason(selected)
+    if (!isMounted()) return
+    if (blockReason) {
+      navigation.navigate("unsupportedRegion", { reason: blockReason })
+      return
+    }
+    navigation.navigate("acceptTermsAndConditions", { flow: ACCOUNT_OPTION_TO_FLOW[selected] })
   }
 
-  /** The account count behind `isFirstSignupRuleReady` is read by one path only: the
-   *  custodial creation, whose first-signup rule needs it. Restore navigates straight to
-   *  login or the restore method, and a self-custodial creation is answered after the mode
-   *  screen, so neither ever asks. Waiting on it in those modes disabled Continue over a
-   *  rule that was never going to be consulted, and the registry re-hydrates whenever the
-   *  active account changes, so the wait could return mid-session and swallow a press. */
-  const isFirstSignupRuleConsulted = isCreateMode && selected === AccountOption.Custodial
-  const isRuleStillHydrating = isFirstSignupRuleConsulted && !isFirstSignupRuleReady
-  const isContinueDisabled = !selected || isChecking || isRuleStillHydrating
-
-  /** A selection changed mid-check would leave the answer describing the option the user
-   *  moved away from, so the cards hold still until it lands. */
-  const handleSelect = (option: AccountOption) => {
-    if (isChecking) return
-    setSelected(option)
-  }
-
-  const cardsByOption: Record<AccountOption, OptionCard<AccountOption>> = {
-    [AccountOption.Custodial]: {
-      key: AccountOption.Custodial,
-      icon: "cloud",
-      title: LL.AccountTypeSelectionScreen.custodialLabel(),
-      description: LL.AccountTypeSelectionScreen.custodialDescription(),
-      testID: "custodial-option",
-    },
+  const waitingForEligibility =
+    isCreate && selected === AccountOption.Custodial && !isFirstSignupRuleReady
+  const choices: Record<AccountOption, { icon: IconName; label: string; detail: string; id: string }> = {
     [AccountOption.SelfCustodial]: {
-      key: AccountOption.SelfCustodial,
       icon: "key-outline",
-      title: LL.AccountTypeSelectionScreen.selfCustodialLabel(),
-      description: LL.AccountTypeSelectionScreen.selfCustodialDescription(),
-      testID: "self-custodial-option",
+      label: isCreate ? copy.keepIt() : copy.restoreWallet(),
+      detail: isCreate ? copy.onlyYou() : copy.restoreWalletDetail(),
+      id: "self-custodial-option",
+    },
+    [AccountOption.Custodial]: {
+      icon: "person-outline",
+      label: isCreate ? copy.blinkKeeps() : copy.blinkAccount(),
+      detail: isCreate ? copy.blinkSignIn() : copy.blinkMethods(),
+      id: "custodial-option",
     },
   }
-
-  const cardOptions = CARD_ORDER.filter((option) => options.includes(option)).map(
-    (option) => cardsByOption[option],
-  )
 
   return (
-    <Screen>
-      <View style={styles.wrapper}>
-        <View style={styles.body}>
-          <Text style={styles.description}>
-            {isCreateMode
-              ? LL.AccountTypeSelectionScreen.descriptionDefault()
-              : LL.AccountTypeSelectionScreen.descriptionSelected()}
-          </Text>
-
-          {selfCustodialTemporarilyDisabled && (
-            <View style={styles.banner} {...testProps("self-custodial-disabled-banner")}>
-              <Text style={styles.bannerText}>
-                {LL.AccountTypeSelectionScreen.selfCustodialDisabled()}
-              </Text>
-            </View>
-          )}
-
-          <OptionCardGroup
-            options={cardOptions}
-            selectedKey={selected}
-            onSelect={handleSelect}
-          />
-        </View>
-
-        <View style={styles.ctaContainer}>
-          <GaloyPrimaryButton
-            title={
-              selected
-                ? LL.AccountTypeSelectionScreen.continueButton()
-                : LL.AccountTypeSelectionScreen.chooseMethod()
-            }
-            onPress={handleContinue}
-            loading={isChecking}
-            disabled={isContinueDisabled}
-            {...testProps("continue-button")}
-          />
-        </View>
+    <WalletSetupFrame
+      step={2}
+      title={isCreate ? copy.choose() : copy.restore()}
+      onBack={() => navigation.goBack()}
+      footer={
+        <Button
+          label={LL.AccountTypeSelectionScreen.continueButton()}
+          testID="continue-button"
+          disabled={!selected || waitingForEligibility}
+          busy={isChecking}
+          onPress={handleContinue}
+        />
+      }
+    >
+      {selfCustodialTemporarilyDisabled && (
+        <Text variant="supporting" tone="warning" accessibilityLiveRegion="polite"
+          testID="self-custodial-disabled-banner">
+          {copy.walletUnavailable()}
+        </Text>
+      )}
+      <View style={styles.options} accessibilityRole="radiogroup">
+        {optionOrder.filter((option) => options.includes(option)).map((option, index) => {
+          const { icon, label, detail, id } = choices[option]
+          const checked = option === selected
+          const recommended = isCreate && option === AccountOption.SelfCustodial
+          return (
+            <React.Fragment key={option}>
+              {index > 0 && <Divider />}
+              <Pressable
+                testID={id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked, disabled: isChecking }}
+                accessibilityLabel={recommended ? `${label}. ${copy.recommended()}. ${detail}` : `${label}. ${detail}`}
+                style={({ pressed }) => [styles.option, checked && styles.selected, pressed && styles.pressed]}
+                disabled={isChecking}
+                onPress={() => setSelection(option)}
+              >
+                <Icon name={icon} />
+                <View style={styles.copy}>
+                  {recommended && <Text tone="muted" variant="label">{copy.recommended()}</Text>}
+                  <Text variant="section">{label}</Text>
+                  <Text variant="supporting" tone="muted">{detail}</Text>
+                </View>
+                <Icon name={checked ? "radio-button-on" : "radio-button-off"}
+                  tint={checked ? color.ink : color.inputBoundary} />
+              </Pressable>
+            </React.Fragment>
+          )
+        })}
       </View>
-    </Screen>
+    </WalletSetupFrame>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  wrapper: {
-    flex: 1,
-    justifyContent: "space-between",
+const styles = StyleSheet.create({
+  options: { borderColor: color.divider, borderWidth: 1, borderRadius: radius.card, overflow: "hidden" },
+  option: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.m,
+    minHeight: touchTarget,
+    paddingHorizontal: space.l,
+    paddingVertical: space.m,
+    backgroundColor: color.white,
   },
-  body: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-  },
-  description: {
-    fontSize: 16,
-    lineHeight: 22,
-    color: colors.textOnBackground,
-    marginBottom: 20,
-  },
-  banner: {
-    ...staticSurface(colors),
-    borderRadius: radius.default,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 16,
-  },
-  bannerText: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    textAlign: "center",
-  },
-  ctaContainer: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 10,
-  },
-}))
+  selected: { backgroundColor: color.paperShade },
+  pressed: { opacity: 0.76 },
+  copy: { flex: 1, minWidth: 0, gap: space.xs },
+})

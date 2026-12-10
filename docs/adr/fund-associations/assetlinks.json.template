@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.get_login_creds"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "africa.afribit.os",
+      "sha256_cert_fingerprints": [
+        "BE:1B:A3:33:E5:D4:CE:9F:98:0D:C1:07:E6:C7:1F:FB:48:94:60:C9:E8:F0:A6:6A:8A:00:DF:6A:E0:C4:19:92"
+      ]
+    }
+  }
+]

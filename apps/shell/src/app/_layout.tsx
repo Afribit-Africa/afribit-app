@@ -57,6 +57,7 @@ function Root() {
           <Stack.Screen name="connect/join" options={{ presentation: 'modal' }} />
           <Stack.Screen name="connect/passes" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="alerts" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="profile" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="qr" options={{ presentation: 'fullScreenModal' }} />
         </Stack.Protected>

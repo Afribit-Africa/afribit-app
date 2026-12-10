@@ -11,9 +11,16 @@
  * verifies anyone by itself: scanning checks the contact's master key against the
  * server (a swapped key is refused) and reports whether the SDK already trusts it.
  * Trust only ever comes from a completed emoji comparison.
+ *
+ * Payment addresses (#148): each person puts their own receive address in every direct room
+ * as an `africa.afribit.pay` state event keyed by their user id. Matrix refuses a state key
+ * that starts with "@" unless it is the sender's own id, so only the contact can set their
+ * entry. The SDK writes it; it has no call to read custom state, so the entry is read with
+ * the spec's room state endpoint on the same homeserver and session.
  */
+import { reusableReceiveAddress } from '@afribit/feature-sdk';
 import type * as Sdk from '@unomed/react-native-matrix-sdk';
-import type { ChatMessage, ChatRoom, MatrixPort, MessageStatus, Session, VerificationChallenge } from '@afribit/feature-chat/src/core/types';
+import type { ChatImage, ChatMessage, ChatRoom, MatrixPort, MessageStatus, Session, Verification, VerificationChallenge } from '@afribit/feature-chat/src/core/types';
 
 type SdkModule = typeof Sdk;
 type Client = Sdk.ClientLike;
@@ -44,8 +51,12 @@ export interface NativeMatrixDeps {
   userAgent?: string;
   /** How long a send waits for the server's echo before failing. */
   sendTimeoutMs?: number;
+  /** HTTP for reading room state the SDK cannot read (payment addresses); defaults to fetch. */
+  fetch?: (url: string, init: { headers: Record<string, string>; redirect: 'error'; signal: AbortSignal }) => Promise<{ status: number; ok: boolean; json(): Promise<unknown> }>;
   /** How long each verification step waits for the other phone. */
   verificationTimeoutMs?: number;
+  /** Gap between checks for the contact's new trust after a matching emoji check (15 checks). */
+  trustSettleMs?: number;
   /**
    * Lets the user pick a photo and returns a local file already resized and
    * re-encoded within the limits (which also drops its location data), or null if
@@ -63,18 +74,32 @@ export interface PickedImage {
   readonly bytes: number;
 }
 
+/**
+ * The Rust SDK in @unomed/react-native-matrix-sdk 0.10.2 refuses an image whose info has no
+ * blurhash (RoomError.InvalidAttachmentData, seen on the phone 2026-12-07). We send a fixed
+ * plain-grey 1x1 hash rather than one computed from the photo: it satisfies the SDK, and the
+ * receiver's placeholder says nothing about the picture.
+ */
+export const PHOTO_PLACEHOLDER_BLURHASH = '00P%O.';
+
 export class MatrixAdapterError extends Error {
   constructor(readonly reason: 'not-open' | 'owner-mismatch' | 'send-failed' | 'send-timeout' | 'no-room' | 'sealed-invalid' | 'bad-data-dir'
     | 'no-identity' | 'contact-key-mismatch' | 'invalid-contact' | 'no-verification' | 'verification-cancelled' | 'verification-failed' | 'verification-timeout'
-    | 'no-media' | 'media-rejected') {
+    | 'no-media' | 'media-rejected' | 'no-image' | 'contact-no-identity' | 'invalid-address' | 'pay-address-unavailable') {
     super(reason);
   }
 }
 
-const STORE_PASS = 'matrix.store.v1';
-const SEAL_KEY = 'matrix.seal.v1';
-const OWNER = 'matrix.owner.v1';
+// Secure storage keys follow STORAGE_KEY_PATTERN: no dots.
+const STORE_PASS = 'matrix_store_v1';
+const SEAL_KEY = 'matrix_seal_v1';
+const OWNER = 'matrix_owner_v1';
+/** JSON map of contact user id to the master key this phone confirmed with an emoji check. */
+const CHECKED_KEYS = 'matrix_checked_keys_v1';
 const DIRECTORY_EVENT = 'africa.afribit.chat.directory';
+/** Room state holding one person's receive address, keyed by their own user id (#148). */
+export const PAY_EVENT = 'africa.afribit.pay';
+const PAY_READ_TIMEOUT_MS = 10_000;
 const TIMELINE_PAGE = 30;
 const NONCE_BYTES = 24;
 
@@ -125,20 +150,39 @@ export function applyDiff<T>(list: T[], diff: { tag: string; inner?: unknown }):
   }
 }
 
-type Projected = { message: ChatMessage; localTxn?: string; sentEventId?: string; failed: boolean };
+type Projected = { message: ChatMessage; localTxn?: string; sentEventId?: string; failed: boolean; imageSource?: Sdk.MediaSourceLike };
 
-/** One timeline item as a Chat message, or null for anything that isn't a text message. */
+type MessageContent = {
+  body?: string; caption?: string; source?: Sdk.MediaSourceLike;
+  info?: { width?: bigint; height?: bigint; mimetype?: string; size?: bigint };
+};
+
+/** What the UI may know about a photo: type and size, never the source (it carries the key). */
+function imageOf(content: MessageContent): ChatImage {
+  const info = content.info;
+  return {
+    mimeType: info?.mimetype ?? '',
+    ...(info?.width ? { width: Number(info.width) } : {}),
+    ...(info?.height ? { height: Number(info.height) } : {}),
+    ...(info?.size ? { bytes: Number(info.size) } : {}),
+  };
+}
+
+/** One timeline item as a Chat message, or null for anything that isn't a text or image message. */
 export function projectItem(roomId: string, item: Item): Projected | null {
   const event = item.asEvent();
   if (!event) return null;
-  const content = event.content as { tag: string; inner?: { content?: { kind?: { tag: string; inner?: { content?: { msgType?: { tag: string; inner?: { content?: { body?: string } } } } } } } } };
+  const content = event.content as { tag: string; inner?: { content?: { kind?: { tag: string; inner?: { content?: { msgType?: { tag: string; inner?: { content?: MessageContent } } } } } } } };
   if (content.tag !== 'MsgLike') return null;
   const kind = content.inner?.content?.kind;
   if (kind?.tag !== 'Message') return null;
   const msgType = kind.inner?.content?.msgType;
-  if (msgType?.tag !== 'Text') return null;
-  const body = msgType.inner?.content?.body;
-  if (typeof body !== 'string') return null;
+  const inner = msgType?.inner?.content;
+  let body: string;
+  let image: ChatImage | undefined;
+  if (msgType?.tag === 'Text' && typeof inner?.body === 'string') body = inner.body;
+  else if (msgType?.tag === 'Image' && inner?.source) { body = typeof inner.caption === 'string' ? inner.caption : ''; image = imageOf(inner); }
+  else return null;
 
   const ref = event.eventOrTransactionId as { tag: string; inner: { eventId?: string; transactionId?: string } };
   const send = event.localSendState as { tag: string; inner?: { eventId?: string } } | undefined;
@@ -156,7 +200,9 @@ export function projectItem(roomId: string, item: Item): Projected | null {
       id, roomId, senderId: event.sender, text: body, timestamp: Number(event.timestamp), own: event.isOwn, status,
       ...(profile.tag === 'Ready' && profile.inner?.displayName ? { senderName: profile.inner.displayName } : {}),
       ...(localTxn ? { transactionId: localTxn } : {}),
+      ...(image ? { image } : {}),
     },
+    ...(image ? { imageSource: inner!.source } : {}),
     ...(localTxn ? { localTxn } : {}),
     ...(sentEventId ? { sentEventId } : {}),
     failed,
@@ -164,6 +210,14 @@ export function projectItem(roomId: string, item: Item): Projected | null {
 }
 
 /** The seven emoji (or, from an older client, the three numbers) both phones show. */
+interface VerificationHandlers {
+  accepted(): void;
+  data(data: Sdk.SessionVerificationData): void;
+  failed(): void;
+  cancelled(): void;
+  finished(): void;
+}
+
 export function verificationEmoji(data: Sdk.SessionVerificationData): VerificationChallenge['emoji'] {
   const d = data as unknown as { tag: string; inner: { emojis?: readonly { symbol(): string; description(): string }[]; values?: readonly number[] } };
   if (d.tag === 'Emojis' && d.inner.emojis?.length) return d.inner.emojis.map((e) => ({ symbol: e.symbol(), label: e.description() }));
@@ -188,7 +242,18 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-type RoomState = { room: Room; timeline?: Timeline; items: Item[]; handle?: { cancel(): void }; info?: Sdk.RoomInfo };
+/**
+ * `startedWith` is the contact a direct room was opened with on this device. The SDK only flags a
+ * room it created as direct once the `m.direct` account data comes back through sync, and until
+ * then (seen on the phone 2026-12-07: until the app restarted) the room showed as a group.
+ */
+type RoomState = { room: Room; timeline?: Timeline; items: Item[]; handle?: { cancel(): void }; info?: Sdk.RoomInfo; peer?: Verification; startedWith?: string };
+
+/** The other person in a direct room, or undefined for a group. */
+function directPeer(state: RoomState): string | undefined {
+  if (state.info?.isDirect) return state.info.heroes[0]?.userId ?? state.startedWith;
+  return state.startedWith;
+}
 
 export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
   let sdk: SdkModule | undefined;
@@ -209,7 +274,85 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
 
   const verificationTimeoutMs = deps.verificationTimeoutMs ?? 120_000;
   /** One emoji comparison at a time. */
-  let verification: { id: string; controller: Sdk.SessionVerificationControllerLike; ended: Promise<'done' | 'cancelled' | 'failed'> } | undefined;
+  let verification: { id: string; userId: string; controller: Sdk.SessionVerificationControllerLike; ended: Promise<'done' | 'cancelled' | 'failed'>; on: VerificationHandlers } | undefined;
+  const trustSettleMs = deps.trustSettleMs ?? 1_000;
+
+  /** The open session, for the state reads the SDK has no call for. */
+  let openSession: Session | undefined;
+  /** Rooms whose own payment entry already holds this value, this session. */
+  const payShared = new Map<string, string | null>();
+
+  /** A person's payment entry in a room: its content, null when there is none. Throws when unknown. */
+  async function readPayEntry(roomId: string, userId: string): Promise<Record<string, unknown> | null> {
+    const s = openSession;
+    if (!s) throw new MatrixAdapterError('not-open');
+    const url = `${s.homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${PAY_EVENT}/${encodeURIComponent(userId)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PAY_READ_TIMEOUT_MS);
+    try {
+      const get = deps.fetch ?? ((u, init) => globalThis.fetch(u, init));
+      const response = await get(url, { headers: { Authorization: `Bearer ${s.accessToken}` }, redirect: 'error', signal: controller.signal });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new MatrixAdapterError('pay-address-unavailable');
+      const body = await response.json();
+      return body !== null && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const payAddressIn = (entry: Record<string, unknown> | null) => (entry?.v === 1 ? reusableReceiveAddress(entry.address) : null);
+
+  /**
+   * Master keys this phone has confirmed with an emoji check. The SDK reports a contact verified
+   * only once its cached copy of their key carries our new signature, and it re-reads that key only
+   * when sync says it changed. Tuwunel does not reliably send that change to the signer, so on
+   * RC9 a finished check stayed "not yet verified" indefinitely. The check itself proved this
+   * key belongs to the person, so we remember it: the same key reads verified, a different key
+   * reads changed.
+   */
+  let checkedKeys: Record<string, string> | undefined;
+  async function loadCheckedKeys(): Promise<Record<string, string>> {
+    if (checkedKeys) return checkedKeys;
+    let parsed: unknown;
+    try { parsed = JSON.parse((await deps.secrets.get(CHECKED_KEYS)) ?? '{}'); } catch { parsed = {}; }
+    const keys: Record<string, string> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [userId, key] of Object.entries(parsed)) if (typeof key === 'string') keys[userId] = key;
+    }
+    checkedKeys = keys;
+    return keys;
+  }
+  async function rememberCheckedKey(userId: string, masterKey: string) {
+    const keys = { ...(await loadCheckedKeys()), [userId]: masterKey };
+    await deps.secrets.put(CHECKED_KEYS, JSON.stringify(keys));
+    checkedKeys = keys;
+  }
+  /**
+   * The verification controller of the open client, with one routing delegate installed once.
+   * The SDK calls the delegate from its own thread while holding the delegate lock and waits for
+   * the JS thread to run it; a synchronous setDelegate from JS at that moment (to clear or replace
+   * the delegate) waits for the same lock, and both threads hang. On RC5 that froze the whole app
+   * right after "They match". So the delegate is never replaced: it forwards to the current flow,
+   * and ending a flow only drops the JS handlers.
+   */
+  let verifier: { client: Client; controller: Sdk.SessionVerificationControllerLike } | undefined;
+  async function verificationController(c: Client): Promise<Sdk.SessionVerificationControllerLike> {
+    if (verifier?.client === c) return verifier.controller;
+    const controller = await c.getSessionVerificationController();
+    const route = (): VerificationHandlers | undefined => (verification?.controller === controller ? verification.on : undefined);
+    controller.setDelegate({
+      // Requests from other people are answered in a later pass; this flow is the one we started.
+      didReceiveVerificationRequest() {},
+      didAcceptVerificationRequest() { route()?.accepted(); },
+      didStartSasVerification() {},
+      didReceiveVerificationData(data: Sdk.SessionVerificationData) { route()?.data(data); },
+      didFail() { route()?.failed(); },
+      didCancel() { route()?.cancelled(); },
+      didFinish() { route()?.finished(); },
+    });
+    verifier = { client: c, controller };
+    return controller;
+  }
 
   const need = (): { sdk: SdkModule; client: Client } => {
     if (!sdk || !client) throw new MatrixAdapterError('not-open');
@@ -229,13 +372,13 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
     for (const [id, state] of rooms) {
       const info = state.info;
       if (!info || info.membership !== need().sdk.Membership.Joined) continue;
-      const direct = info.isDirect;
-      const peer = direct ? info.heroes[0]?.userId : undefined;
+      const peer = directPeer(state);
+      const direct = info.isDirect || peer !== undefined;
       const name = info.displayName ?? info.rawName ?? peer ?? id;
       const messages = state.items.map((item) => projectItem(id, item)?.message).filter((m): m is ChatMessage => Boolean(m));
       out.push({
         id, name, initials: initialsOf(name), kind: direct ? 'direct' : 'group',
-        unread: Number(info.numUnreadMessages), verification: 'unverified',
+        unread: Number(info.numUnreadMessages), verification: direct ? state.peer ?? 'unverified' : 'unverified',
         encrypted: info.encryptionState === need().sdk.EncryptionState.Encrypted,
         members: Number(info.joinedMembersCount), messages,
         ...(peer ? { peerUserId: peer } : {}),
@@ -281,7 +424,8 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
     const state: RoomState = { room, items: [] };
     rooms.set(id, state);
     state.info = await room.roomInfo();
-    room.subscribeToRoomInfoUpdates({ call(info: Sdk.RoomInfo) { state.info = info; emit(); } });
+    room.subscribeToRoomInfoUpdates({ call(info: Sdk.RoomInfo) { state.info = info; emit(); void refreshPeer(state); } });
+    await refreshPeer(state);
     if (state.info.membership !== need().sdk.Membership.Joined) { emit(); return; }
     await openTimeline(id, state);
   }
@@ -300,6 +444,34 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
     await timeline.paginateBackwards(TIMELINE_PAGE).catch(() => false);
   }
 
+  /**
+   * The contact's verification in a direct room, from the SDK's cross-signing state: verified
+   * after a matching emoji check, and 'changed' when a verified contact's identity changed.
+   */
+  async function refreshPeer(state: RoomState) {
+    const peer = directPeer(state);
+    if (!peer || !client) return;
+    // Local store only: the SDK keeps room members' identities current through sync, and a
+    // server lookup here would stall Chat's start when the mesh is out of reach.
+    const identity = await client.encryption().userIdentity(peer, false).catch(() => undefined);
+    const checked = (await loadCheckedKeys())[peer];
+    const key = identity?.masterKey();
+    const next: Verification = !identity ? 'unverified'
+      : identity.hasVerificationViolation() || (checked !== undefined && key !== checked) ? 'changed'
+        : identity.isVerified() || (checked !== undefined && key === checked) ? 'verified' : 'unverified';
+    if (next !== state.peer) { state.peer = next; emit(); }
+  }
+
+  async function settleTrust(userId: string) {
+    const owner = client;
+    for (let attempt = 0; attempt < 15 && client === owner; attempt += 1) {
+      const peers = [...rooms.values()].filter((state) => directPeer(state) === userId);
+      for (const state of peers) await refreshPeer(state);
+      if (peers.length === 0 || peers.some((state) => state.peer === 'verified')) return;
+      await new Promise((resolve) => setTimeout(resolve, trustSettleMs));
+    }
+  }
+
   function room(id: string): RoomState {
     const state = rooms.get(id);
     if (!state) throw new MatrixAdapterError('no-room');
@@ -316,7 +488,6 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
     const current = verification;
     verification = undefined;
     if (!current) return;
-    current.controller.setDelegate(undefined);
     await current.controller.cancelVerification().catch(() => undefined);
   }
 
@@ -332,6 +503,7 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
       const pass = await secret(STORE_PASS, 32);
       sealKey = unb64url(await secret(SEAL_KEY, 32));
       dataDir = dir;
+      openSession = session;
       const root = storePath(dir);
       const store = new sdk.SqliteStoreBuilder(root + 'data', root + 'cache').passphrase(pass);
       client = await new sdk.ClientBuilder()
@@ -339,12 +511,17 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
         .sqliteStore(store)
         .slidingSyncVersionBuilder(sdk.SlidingSyncVersionBuilder.Native)
         .userAgent(deps.userAgent ?? 'Afribit')
+        // Creates this account's cross-signing identity on first sign-in. Without it the phone
+        // has no master key: no contact QR, and no emoji verification either way.
+        .autoEnableCrossSigning(true)
         .build();
       await client.restoreSession(sdk.Session.create({
         accessToken: session.accessToken, userId: session.userId, deviceId: session.deviceId,
         homeserverUrl: session.homeserver, slidingSyncVersion: sdk.SlidingSyncVersion.Native,
       }));
       if (client.deviceId() !== session.deviceId) throw new MatrixAdapterError('owner-mismatch');
+      // Recovery and verification need the identity the SDK sets up in the background.
+      await client.encryption().waitForE2eeInitializationTasks();
       sync = await client.syncService().finish();
     },
 
@@ -466,6 +643,8 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
       }));
       const created = c.getRoom(id);
       if (created) await track(created);
+      const state = rooms.get(id);
+      if (state && !group && users.length === 1) { state.startedWith = users[0]; void refreshPeer(state); }
       emit();
       return id;
     },
@@ -485,7 +664,10 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
     async beginVerification(userId: string): Promise<VerificationChallenge> {
       const { client: c } = need();
       await endVerification();
-      const controller = await c.getSessionVerificationController();
+      // Name the missing side instead of letting the SDK fail with a generic error.
+      if (!(await c.encryption().userIdentity(c.userId(), true))?.masterKey()) throw new MatrixAdapterError('no-identity');
+      if (!(await c.encryption().userIdentity(userId, true))?.masterKey()) throw new MatrixAdapterError('contact-no-identity');
+      const controller = await verificationController(c);
       const id = port.randomId();
       let challenge!: (value: VerificationChallenge) => void;
       let refuse!: (e: Error) => void;
@@ -494,17 +676,15 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
       const ended = new Promise<'done' | 'cancelled' | 'failed'>((resolve) => { finish = resolve; });
       shown.catch(() => undefined); // a cancel after the user has already left is not an error
       const stop = (outcome: 'cancelled' | 'failed') => { refuse(new MatrixAdapterError(outcome === 'cancelled' ? 'verification-cancelled' : 'verification-failed')); finish(outcome); };
-      controller.setDelegate({
-        // Requests from other people are answered in a later pass; this flow is the one we started.
-        didReceiveVerificationRequest() {},
-        didAcceptVerificationRequest() { controller.startSasVerification().catch(() => stop('failed')); },
-        didStartSasVerification() {},
-        didReceiveVerificationData(data: Sdk.SessionVerificationData) { challenge({ id, emoji: verificationEmoji(data) }); },
-        didFail() { stop('failed'); },
-        didCancel() { stop('cancelled'); },
-        didFinish() { finish('done'); },
-      });
-      verification = { id, controller, ended };
+      // Handlers never call back into the SDK synchronously (see verificationController).
+      const on: VerificationHandlers = {
+        accepted() { controller.startSasVerification().catch(() => stop('failed')); },
+        data(data) { challenge({ id, emoji: verificationEmoji(data) }); },
+        failed() { stop('failed'); },
+        cancelled() { stop('cancelled'); },
+        finished() { finish('done'); },
+      };
+      verification = { id, userId, controller, ended, on };
       try {
         await controller.requestUserVerification(userId);
         return await withTimeout(shown, verificationTimeoutMs);
@@ -528,9 +708,13 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
         const outcome = await withTimeout(current.ended, verificationTimeoutMs);
         if (outcome !== 'done') throw new MatrixAdapterError(outcome === 'cancelled' ? 'verification-cancelled' : 'verification-failed');
       } finally {
-        if (verification === current) { current.controller.setDelegate(undefined); verification = undefined; }
+        if (verification === current) verification = undefined;
       }
-      emit();
+      // The check ran against the key in the local store, so that is the key it proved.
+      const proved = (await client?.encryption().userIdentity(current.userId, false).catch(() => undefined))?.masterKey();
+      if (proved) await rememberCheckedKey(current.userId, proved);
+      // Also keep reading the SDK's own trust, which follows once it re-reads the contact's key.
+      void settleTrust(current.userId);
     },
 
     async ownContactQr(): Promise<string> {
@@ -548,7 +732,22 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
       const masterKey = identity?.masterKey();
       if (!identity || !masterKey) throw new MatrixAdapterError('no-identity');
       if (masterKey !== contact.verification) throw new MatrixAdapterError('contact-key-mismatch');
-      return { userId: contact.userId, verified: identity.isVerified() };
+      return { userId: contact.userId, verified: identity.isVerified() || (await loadCheckedKeys())[contact.userId] === masterKey };
+    },
+
+    async loadImage(roomId: string, messageId: string, limits: { maxBytes: number; allowedTypes: readonly string[] }): Promise<string> {
+      const { client: c } = need();
+      const state = room(roomId);
+      const found = state.items.map((item) => projectItem(roomId, item)).find((p) => p?.message.id === messageId && p.imageSource);
+      if (!found?.imageSource || !found.message.image) throw new MatrixAdapterError('no-image');
+      const { mimeType, bytes } = found.message.image;
+      if (!limits.allowedTypes.includes(mimeType) || (bytes !== undefined && bytes > limits.maxBytes)) throw new MatrixAdapterError('media-rejected');
+      // The SDK downloads the ciphertext and decrypts it with the key from the encrypted event.
+      const plain = new Uint8Array(await c.getMediaContent(found.imageSource));
+      if (plain.byteLength === 0 || plain.byteLength > limits.maxBytes) throw new MatrixAdapterError('media-rejected');
+      let s = '';
+      for (let i = 0; i < plain.length; i += 0x8000) s += String.fromCharCode(...plain.subarray(i, i + 0x8000));
+      return `data:${mimeType};base64,${globalThis.btoa(s)}`;
     },
 
     async sendEncryptedImage(roomId: string, limits: { maxDimension: number; maxBytes: number; allowedTypes: readonly string[] }) {
@@ -567,9 +766,40 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
       const handle = state.timeline!.sendImage(
         { source: s.UploadSource.File.new({ filename: storePath(picked.path).replace(/\/$/, '') }) },
         undefined,
-        { width: BigInt(picked.width), height: BigInt(picked.height), mimetype: picked.mimeType, size: BigInt(picked.bytes), isAnimated: false },
+        { width: BigInt(picked.width), height: BigInt(picked.height), mimetype: picked.mimeType, size: BigInt(picked.bytes), blurhash: PHOTO_PLACEHOLDER_BLURHASH, isAnimated: false },
       );
       await handle.join();
+    },
+
+    async publishPayAddress(address: string | null) {
+      const { sdk: s, client: c } = need();
+      const value = address === null ? null : reusableReceiveAddress(address);
+      if (address !== null && value === null) throw new MatrixAdapterError('invalid-address');
+      const me = c.userId();
+      for (const [id, state] of [...rooms]) {
+        if (!directPeer(state) || state.info?.membership !== s.Membership.Joined || state.info.encryptionState !== s.EncryptionState.Encrypted) continue;
+        if (payShared.has(id) && payShared.get(id) === value) continue;
+        try {
+          if (payAddressIn(await readPayEntry(id, me)) !== value) {
+            await state.room.sendStateEventRaw(PAY_EVENT, me, JSON.stringify(value ? { v: 1, address: value } : { v: 1 }));
+          }
+          payShared.set(id, value);
+        } catch {
+          // Off the mesh or refused: the next call tries this room again.
+        }
+      }
+    },
+
+    async contactAddress(userId: string) {
+      const { sdk: s } = need();
+      for (const [id, state] of [...rooms]) {
+        if (directPeer(state) !== userId || state.info?.membership !== s.Membership.Joined) continue;
+        // A contact whose keys changed gets no address until they are checked again.
+        if (state.peer === 'changed') return null;
+        const address = payAddressIn(await readPayEntry(id, userId).catch(() => null));
+        if (address) return address;
+      }
+      return null;
     },
 
     async stop() {
@@ -579,14 +809,15 @@ export function createNativeMatrixPort(deps: NativeMatrixDeps): MatrixPort {
       rooms.clear();
       for (const [id, wait] of pending) { pending.delete(id); wait.reject(new MatrixAdapterError('not-open')); }
       if (sync && syncing) await sync.stop().catch(() => undefined);
-      syncing = false; sync = undefined; client = undefined;
+      syncing = false; sync = undefined; client = undefined; verifier = undefined;
+      openSession = undefined; payShared.clear();
     },
 
     async wipe() {
       await port.stop();
       const dir = dataDir;
-      sealKey = undefined; dataDir = undefined;
-      await Promise.all([deps.secrets.remove(STORE_PASS), deps.secrets.remove(SEAL_KEY), deps.secrets.remove(OWNER)]);
+      sealKey = undefined; dataDir = undefined; checkedKeys = undefined;
+      await Promise.all([deps.secrets.remove(STORE_PASS), deps.secrets.remove(SEAL_KEY), deps.secrets.remove(OWNER), deps.secrets.remove(CHECKED_KEYS)]);
       if (dir) await deps.removeDir(dir);
     },
   };

@@ -1,7 +1,7 @@
 import { color, space } from '@afribit/design';
 import { StyleSheet, View } from 'react-native';
 
-export const STEP_COUNT = 8;
+export const STEP_COUNT = 9;
 
 /** Progress for the one-concern-per-screen setup. Decorative; each screen has its own title. */
 export function StepDots({ step }: { step: number }) {

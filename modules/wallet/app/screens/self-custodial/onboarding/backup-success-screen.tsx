@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from "react"
 
-import { makeStyles, Text } from "@rn-vui/themed"
+import { StyleSheet } from "react-native"
+import { Text, color } from "@afribit/design"
 import {
   CommonActions,
   RouteProp,
@@ -21,7 +22,6 @@ const NAVIGATE_HOME_DELAY_MS = 2000
 
 export const BackupSuccessScreen: React.FC = () => {
   const { LL } = useI18nContext()
-  const styles = useStyles()
   const navigation = useNavigation()
   const params = useRoute<SuccessRouteProp>().params
   const reBackup = params?.reBackup ?? false
@@ -72,19 +72,16 @@ export const BackupSuccessScreen: React.FC = () => {
   const message = customMessage ?? fallbackMessage
 
   return (
-    <Screen preset="fixed" headerShown={false}>
+    <Screen preset="fixed" headerShown={false} backgroundColor={color.paper}>
       <SuccessScreenLayout onAnimationComplete={handleAnimationComplete}>
-        <Text style={styles.message}>{message}</Text>
+        <Text variant="section" accessibilityRole="header" style={styles.message}>{message}</Text>
       </SuccessScreenLayout>
     </Screen>
   )
 }
 
-const useStyles = makeStyles(() => ({
+const styles = StyleSheet.create({
   message: {
-    fontSize: 18,
-    lineHeight: 24,
     textAlign: "center",
-    width: 264,
   },
-}))
+})

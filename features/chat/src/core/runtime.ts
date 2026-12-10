@@ -1,11 +1,43 @@
-import type { ConnectivitySnapshot, FeatureContext } from '@afribit/feature-sdk';
+import { reusableReceiveAddress, type ConnectivitySnapshot, type FeatureContext } from '@afribit/feature-sdk';
 import { CHAT_POLICY } from './policy';
 import { EncryptedOutbox } from './outbox';
-import { canReachMesh, ChatError, parseContact, paymentRequest, requireEncryptedRoom, validateUserId } from './security';
+import { canReachMesh, ChatError, parseContact, paymentRequest, requireEncryptedRoom, validateRequestAmount, validateRequestNote, validateUserId } from './security';
 import type { ChatHost, ChatMessage, ChatRoom, ChatRuntime, ChatSnapshot, MatrixPort, Session } from './types';
 import { copy, type ChatStrings } from '../strings';
 
-const SESSION = 'matrix.session.v1';
+const SESSION = 'matrix_session_v1';
+
+/**
+ * The sender's verification as the Wallet needs it (CR-11). Chat only learns a contact's
+ * verification in a direct room, so a group member stays unverified.
+ */
+function senderVerification(room: ChatRoom): 'verified' | 'unverified' | 'changed-device' {
+  if (room.kind === 'group') return 'unverified';
+  if (room.verification === 'changed') return 'changed-device';
+  return room.verification === 'verified' ? 'verified' : 'unverified';
+}
+
+/** The Wallet takes a single-line name of at most this many UTF-16 units (the kernel's limit). */
+const CONTACT_NAME_MAX = 64;
+
+/**
+ * A Matrix display name is chosen by its owner and can be long or carry line breaks, which
+ * the kernel would refuse, leaving the request unpayable. It is flattened to one line and
+ * cut at a whole character, and an empty result falls back to the next name.
+ */
+function contactName(...candidates: (string | undefined)[]): string {
+  for (const candidate of candidates) {
+    const flat = (candidate ?? '').replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+    let name = '';
+    for (const char of flat) {
+      if (name.length + char.length > CONTACT_NAME_MAX) break;
+      name += char;
+    }
+    name = name.trim();
+    if (name) return name;
+  }
+  return '?';
+}
 
 /** All live operations require the host-owned identity and a reviewed native port. */
 export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: MatrixPort, strings: ChatStrings = copy): ChatRuntime {
@@ -21,6 +53,19 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
   let screenProtected = false;
   let requestAbort: AbortController | undefined;
   let nativeRooms: readonly ChatRoom[] = [];
+  /** The user's own receive address as last read from the Wallet; undefined until read. */
+  let ownAddress: string | null | undefined;
+  /** Publishes the own address into direct rooms; the adapter skips rooms already up to date. */
+  function sharePayAddress() {
+    if (ownAddress === undefined || state.phase !== 'ready' || !canReachMesh(state.connectivity)) return;
+    void matrix.publishPayAddress(ownAddress).catch(() => undefined);
+  }
+  async function refreshPayAddress(generation: number) {
+    const address = reusableReceiveAddress(await host.ownPayAddress().catch(() => null));
+    if (closed || generation !== epoch) return;
+    ownAddress = address;
+    sharePayAddress();
+  }
   const echoes = new Map<string, ChatMessage>();
   const emit = (patch: Partial<ChatSnapshot>) => { state = { ...state, ...patch }; listeners.forEach(l => l(state)); };
   function publishRooms() {
@@ -50,7 +95,7 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
     finally {
       await matrix.stop().catch(() => undefined);
       const result = await Promise.allSettled([outbox?.wipe(), matrix.wipe(), ctx.secureStorage.removeItem(SESSION), screenProtected ? host.screenSecurity(false) : Promise.resolve()]);
-      session = undefined; echoes.clear(); nativeRooms = []; screenProtected = false;
+      session = undefined; echoes.clear(); nativeRooms = []; screenProtected = false; ownAddress = undefined;
       if (result.some(r => r.status === 'rejected')) throw new ChatError('wipe-incomplete');
     }
   }
@@ -117,7 +162,9 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
         if (generation !== epoch || closed) return;
         const known = new Set(nativeRooms.flatMap(r => r.messages.map(m => m.id)));
         const newMessage = state.phase === 'ready' && rooms.some(r => r.encrypted && r.messages.some(m => !m.own && !known.has(m.id)));
+        const newDirect = rooms.some(r => r.kind === 'direct' && !nativeRooms.some(n => n.id === r.id));
         nativeRooms = rooms; publishRooms();
+        if (newDirect) sharePayAddress();
         if (newMessage) void host.notify({ title: strings.notificationTitle, body: strings.notificationBody }).catch(() => undefined);
       });
       await matrix.sync();
@@ -125,8 +172,10 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
       const preferences = await matrix.preferences();
       if (generation !== epoch || closed) return;
       emit({ phase: 'ready', profile, error: undefined, directoryOptIn: preferences.directoryOptIn });
+      void refreshPayAddress(generation);
       await drain();
     } catch (error) {
+      if (!(error instanceof ChatError)) console.warn(`[chat] connect failed: ${describeError(error)}`);
       if (!closed && generation === epoch) {
         ++epoch; unsubscribe?.(); unsubscribe = undefined;
         await matrix.stop().catch(() => undefined);
@@ -163,7 +212,7 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
       await matrix.stop();
       if (screenProtected) { await host.screenSecurity(false); screenProtected = false; }
     },
-    async retry() { if (state.phase === 'ready') { await matrix.sync(); await drain(); } else await runtime.start(); },
+    async retry() { if (state.phase === 'ready') { await matrix.sync(); void refreshPayAddress(epoch); await drain(); } else await runtime.start(); },
     updateConnectivity(connectivity) { emit({ connectivity }); if (state.phase === 'ready' && canReachMesh(connectivity)) void drain().catch(() => emit({ error: 'retry-needed' })); },
     async send(roomId, text) {
       ready(); room(roomId);
@@ -190,7 +239,38 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
     async setDirectory(enabled) { online(); await matrix.setDirectoryOptIn(enabled); emit({ directoryOptIn: enabled }); },
     async protectScreen(enabled) { ready(); try { await host.screenSecurity(enabled); screenProtected = enabled; } catch { throw new ChatError('screen-security-unavailable'); } },
     async sendImage(id) { online(); room(id); await matrix.sendEncryptedImage(id, { maxDimension: CHAT_POLICY.imageMaxDimension, maxBytes: CHAT_POLICY.imageMaxBytes, allowedTypes: CHAT_POLICY.allowedMedia }); },
-    async pay(value) { ready(); const request = paymentRequest(value); if (!request) throw new ChatError('invalid-payment'); return host.requestPayment(request); },
+    // No mesh check: a photo already downloaded opens offline; otherwise the download fails and the UI offers a retry.
+    async loadImage(id, messageId) { ready(); room(id); return matrix.loadImage(id, messageId, { maxBytes: CHAT_POLICY.imageMaxBytes, allowedTypes: CHAT_POLICY.allowedMedia }); },
+    async pay(roomId, messageId) {
+      ready();
+      const target = state.rooms.find(r => r.id === roomId);
+      if (!target?.encrypted) throw new ChatError('encryption-required');
+      const message = target.messages.find(m => m.id === messageId);
+      if (!message || message.own || message.image) throw new ChatError('invalid-payment');
+      const request = paymentRequest(message.paymentRequest ?? message.text);
+      if (!request) throw new ChatError('invalid-payment');
+      const verification = senderVerification(target);
+      if (verification === 'changed-device') throw new ChatError('verification-changed');
+      const displayName = contactName(message.senderName, target.kind === 'group' ? message.senderId : target.name, message.senderId);
+      return host.payContact({ displayName, paymentAddress: request, verification });
+    },
+    async requestMoney(roomId, amount, note) {
+      ready();
+      const target = requireEncryptedRoom(state.rooms.find(r => r.id === roomId));
+      if (target.kind !== 'direct') throw new ChatError('invalid-request');
+      validateRequestAmount(amount);
+      const trimmed = validateRequestNote(note);
+      return host.createRequest({ amount, ...(trimmed ? { note: trimmed } : {}) });
+    },
+    async contactAddress(roomId) {
+      ready();
+      const target = state.rooms.find(r => r.id === roomId);
+      if (!target?.encrypted) throw new ChatError('encryption-required');
+      // A contact whose keys changed gets no address, the same as a group: null, not an error.
+      if (target.kind !== 'direct' || target.verification === 'changed' || !target.peerUserId) return null;
+      const peer = validateUserId(target.peerUserId, serverName());
+      return reusableReceiveAddress(await matrix.contactAddress(peer).catch(() => null));
+    },
     async block(userId) { online(); await matrix.block(validateUserId(userId, serverName())); },
   };
   return runtime;
@@ -199,4 +279,24 @@ export function createChatRuntime(ctx: FeatureContext, host: ChatHost, matrix: M
 /** Until CRs are supplied by the shell, there is no live runtime or plaintext fallback. */
 export function unavailableSnapshot(ctx: FeatureContext): ChatSnapshot {
   return { phase: 'locked', rooms: [], connectivity: ctx.connectivity, preview: false, directoryOptIn: false, error: 'host-integration-required' };
+}
+
+/**
+ * A short, secret-free description of an unexpected connect failure for the device log
+ * (support and field tests). Only the error's class and the first line of its message:
+ * no request bodies, headers or tokens are ever part of these errors.
+ */
+export function describeError(error: unknown): string {
+  if (error instanceof Error) return `${error.name}: ${error.message.split(/\r?\n/)[0]!.slice(0, 200)}`;
+  return typeof error;
+}
+
+/**
+ * The reason code an error carries, if any: a ChatError's `code`, or the `reason` the native
+ * adapter attaches (for example `no-identity`). The UI shows the matching message.
+ */
+export function errorCode(error: unknown): string | undefined {
+  if (error instanceof ChatError) return error.code;
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  return typeof reason === 'string' ? reason : undefined;
 }

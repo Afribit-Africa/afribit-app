@@ -40,6 +40,7 @@ import {
 import { rememberedPackage } from '../../shell/lastPackageCore';
 import { loadMeshCredentials } from '../../shell/meshCredentials';
 import { MESH_BASE_URL, PASSES_FAILURE_KEY, type PassesFailure } from '../../shell/meshPasses';
+import { MeshJoinCard } from '../../shell/MeshJoinCard';
 import { useShell } from '../../shell/ShellProvider';
 
 /** The purchase is followed this often while the screen is in front. */
@@ -184,11 +185,7 @@ export default function Buy() {
       <Screen>
         {back}
         <Text variant="screen">{t.buyTitle}</Text>
-        <Card>
-          <View style={styles.stateIcon}><Icon name="wifi-outline" size={26} tint={color.muted} /></View>
-          <Text variant="section">{phase.kind === 'no-credentials' ? t.passesNotJoined : t.passesUnauthorized}</Text>
-          {phase.kind === 'no-credentials' ? <Text variant="supporting" tone="muted">{t.passesNotJoinedBody}</Text> : null}
-        </Card>
+        <MeshJoinCard unauthorized={phase.kind === 'unauthorized'} onJoined={() => void load()} />
       </Screen>
     );
   }

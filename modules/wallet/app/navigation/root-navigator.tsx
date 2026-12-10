@@ -396,7 +396,7 @@ export const RootStack = () => {
       <RootNavigator.Screen
         name="accountTypeSelection"
         component={AccountTypeSelectionScreen}
-        options={{ title: "" }}
+        options={{ headerShown: false, title: "" }}
       />
       <RootNavigator.Screen
         name="unsupportedRegion"

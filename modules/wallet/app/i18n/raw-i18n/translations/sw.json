@@ -2087,6 +2087,25 @@
       }
     }
   },
+  "WalletSetup": {
+    "beforeYouCreate": "Afribit na Blink haziwezi kukufungulia pochi hii. Hifadhi nakala ya pochi yako ili uweze kuirejesha ukipoteza simu hii.",
+    "creatingDetail": "Acha Afribit ikiwa wazi tunapounda pochi yako.",
+    "welcome": "Sanidi pochi yako",
+    "create": "Unda pochi mpya",
+    "existing": "Tayari nina pochi",
+    "choose": "Chagua jinsi ya kuhifadhi pochi yako",
+    "keepIt": "Ihifadhi mwenyewe",
+    "onlyYou": "Ni wewe tu unayeweza kufungua pochi hii.",
+    "blinkKeeps": "Blink itaihifadhi kwa niaba yako",
+    "blinkSignIn": "Ingia kwa akaunti yako ya Blink.",
+    "recommended": "Inapendekezwa",
+    "restore": "Pochi yako iko wapi?",
+    "restoreWallet": "Maneno ya kurejesha au nakala",
+    "restoreWalletDetail": "Tumia maneno yako 12 au nakala uliyohifadhi.",
+    "blinkAccount": "Akaunti ya Blink",
+    "blinkMethods": "Simu, barua pepe au Telegram",
+    "walletUnavailable": "Pochi unazojihifadhia hazipatikani kwa sasa."
+  },
   "GetStartedScreen": {
     "logInCreateAccount": "Ingia / Unda akaunti",
     "createAccount": "Unda akaunti mpya",
@@ -3854,8 +3873,8 @@
       "Phrase": {
         "headerTitle": "Kifungu cha akiba",
         "authDescription": "Thibitisha ili kuona kifungu chako cha akiba",
-        "sparkCompatible": "Maneno haya ya nakala yanafanya kazi katika {sparkCompatibleLink} yoyote",
-        "sparkCompatibleLink": "pochi inayoendana na Spark",
+        "sparkCompatible": "Unaweza pia kutumia maneno yako ya kurejesha katika {sparkCompatibleLink}.",
+        "sparkCompatibleLink": "pochi inayoyakubali",
         "copiedToast": "Maneno ya nakala yamenakiliwa kwenye ubao",
         "saveItNow": "Hifadhi sasa",
         "savedConfirm": "Nimehifadhi",
@@ -4245,8 +4264,8 @@
     "featureCard": "Card"
   },
   "WalletCreationScreen": {
-    "creating": "Kuunda mkoba wako...",
-    "errorTitle": "Kuunda mkoba kumeshindikana",
+    "creating": "Tunaunda pochi yako...",
+    "errorTitle": "Pochi haikuundwa",
     "errorDescription": "Kuna kitu kimekwenda vibaya. Tafadhali jaribu tena.",
     "retry": "Jaribu tena"
   },

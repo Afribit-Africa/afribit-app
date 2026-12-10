@@ -1,6 +1,6 @@
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { describe, expect, it } from 'vitest';
-import { assertAllowedRequest, hexToBytes, nip98Event, nip98EventId, nip98Header, type SignedNip98Event } from '../src';
+import { assertAllowedRequest, hexToBytes, nip98Event, nip98EventId, nip98Header, type Nip98Tag, type SignedNip98Event } from '../src';
 
 const URL = 'https://chat-gate.mesh.afribit.africa/v1/session';
 const METHOD = 'POST';
@@ -32,6 +32,14 @@ describe('nip98Event', () => {
     ['empty', ''],
   ])('rejects a payload hash that is %s', (_label, bodySha256) => {
     expect(() => nip98Event({ url: URL, method: METHOD, bodySha256, createdAt: CREATED_AT })).toThrow();
+  });
+
+  it('appends extra tags and binds them into the event id', () => {
+    const base = nip98Event({ url: URL, method: METHOD, bodySha256: PAYLOAD, createdAt: CREATED_AT });
+    const proof: Nip98Tag = ['afribit.mesh', '{"v":1,"featureId":"chat"}'];
+    const tagged = nip98Event({ url: URL, method: METHOD, bodySha256: PAYLOAD, createdAt: CREATED_AT }, [proof]);
+    expect(tagged.tags).toEqual([...base.tags, proof]);
+    expect(nip98EventId(tagged, PUBKEY)).not.toBe(nip98EventId(base, PUBKEY));
   });
 });
 
@@ -90,6 +98,32 @@ describe('assertAllowedRequest', () => {
     ['a relative url', '/v1/session'],
   ])('refuses %s', (_label, url) => {
     expect(() => assertAllowedRequest(url, ALLOWED)).toThrow();
+  });
+});
+
+describe('assertAllowedRequest with a path prefix', () => {
+  const PREFIXED = ['https://mesh-core.afribit.africa/v1/'];
+
+  it('accepts paths under the prefix, with a query', () => {
+    expect(() => assertAllowedRequest('https://mesh-core.afribit.africa/v1/session', PREFIXED)).not.toThrow();
+    expect(() => assertAllowedRequest('https://mesh-core.afribit.africa/v1/device/revoke?x=1', PREFIXED)).not.toThrow();
+  });
+
+  it.each([
+    ['another path on the host', 'https://mesh-core.afribit.africa/start'],
+    ['the prefix without its slash', 'https://mesh-core.afribit.africa/v1'],
+    ['a dot segment out of the prefix', 'https://mesh-core.afribit.africa/v1/../start'],
+    ['an encoded dot segment', 'https://mesh-core.afribit.africa/v1/%2e%2e/start'],
+    ['a prefix in another case', 'https://mesh-core.afribit.africa/V1/session'],
+    ['the prefix on a lookalike host', 'https://mesh-core.afribit.africa.evil.example/v1/session'],
+  ])('refuses %s', (_label, url) => {
+    expect(() => assertAllowedRequest(url, PREFIXED)).toThrow();
+  });
+
+  it('ignores an entry that is neither an origin nor a prefix ending in a slash', () => {
+    for (const entry of ['https://mesh-core.afribit.africa/v1', 'https://mesh-core.afribit.africa/v1/?q', 'not a url', 'http://mesh-core.afribit.africa/v1/']) {
+      expect(() => assertAllowedRequest('https://mesh-core.afribit.africa/v1/session', [entry])).toThrow();
+    }
   });
 });
 

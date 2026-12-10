@@ -54,7 +54,7 @@ export default function Protection() {
           </>
         )}
     >
-      <StepDots step={5} />
+      <StepDots step={6} />
       <View style={styles.hero}>
         <Icon name="lock-closed-outline" size={40} tint={color.ink} />
       </View>

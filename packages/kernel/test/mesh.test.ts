@@ -1,78 +1,160 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { describe, expect, it } from 'vitest';
 import {
-  canonicalBeacon, classifyInternetProbe, deriveConnectivity, parseJoinLink, parseAppJoinResponse, recordCrash, releaseQuarantine,
-  parseCrashRecord, EMPTY_CRASH_RECORD, verifyBeacon, beaconAlert, type MeshBeacon, type Probes,
+  canonicalBeacon, canonicalCertificate, canonicalRevocations, classifyInternetProbe, deriveConnectivity, parseJoinLink,
+  parseAppJoinResponse, parseRevocationList, recordCrash, releaseQuarantine, parseCrashRecord, EMPTY_CRASH_RECORD,
+  verifyBeacon, beaconAlert, type BeaconFailure, type MeshBeacon, type NodeCertificate, type RevocationList, type Probes,
 } from '../src';
+import vector from './fixtures/mesh-beacon-vector.json';
 
 const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
-const secret = ed25519.utils.randomSecretKey();
-const pub = toHex(ed25519.getPublicKey(secret));
+const rootSecret = ed25519.utils.randomSecretKey();
+const rootPub = toHex(ed25519.getPublicKey(rootSecret));
+const ROOT_ID = `root-${rootPub.slice(0, 16)}`;
+const nodeSecret = ed25519.utils.randomSecretKey();
 const otherSecret = ed25519.utils.randomSecretKey();
-const pinned = { 'km-2026a': pub };
+const roots = { [ROOT_ID]: rootPub };
 const NOW = 1_795_000_000_000;
+const DAY = 86_400_000;
 const NONCE = 'n0nce-abcdefghijklmnopqrstuv';
+const SERIAL = '0123456789abcdef';
 
-function beacon(over: Partial<MeshBeacon> = {}, key = secret): MeshBeacon {
+function certificate(over: Partial<NodeCertificate> = {}, key = rootSecret): NodeCertificate {
   const unsigned = {
-    v: 1 as const, keyId: 'km-2026a', meshId: 'kibera-mesh', nodeId: 'KM-LAB-001',
-    issuedAt: NOW - 1000, expiresAt: NOW + 120_000, nonce: NONCE, clientIp: '10.30.0.42', ...over,
+    v: 1 as const, rootKeyId: ROOT_ID, serial: SERIAL, meshId: 'kibera-mesh', nodeId: 'KM-LAB-001',
+    nodeKey: toHex(ed25519.getPublicKey(nodeSecret)), notBefore: NOW - 30 * DAY, notAfter: NOW + 60 * DAY, ...over,
   };
   const { sig: _ignored, ...forSig } = unsigned as typeof unsigned & { sig?: string };
-  return { ...unsigned, sig: over.sig ?? toHex(ed25519.sign(canonicalBeacon(forSig), key)) };
+  return { ...forSig, sig: over.sig ?? toHex(ed25519.sign(canonicalCertificate(forSig), key)) };
 }
 
-const opts = { expectedNonce: NONCE, nowMs: NOW, pinnedKeys: pinned, expectedClientIp: '10.30.0.42' };
+function revocations(serials: string[] = [], issuedAt = NOW - DAY, key = rootSecret): RevocationList {
+  const unsigned = { v: 1 as const, rootKeyId: ROOT_ID, issuedAt, serials: [...serials].sort() };
+  return { ...unsigned, sig: toHex(ed25519.sign(canonicalRevocations(unsigned), key)) };
+}
+
+function beacon(over: Partial<MeshBeacon> = {}, key = nodeSecret): MeshBeacon {
+  const cert = over.cert ?? certificate();
+  const unsigned = {
+    v: 2 as const, meshId: 'kibera-mesh', nodeId: 'KM-LAB-001',
+    issuedAt: NOW - 1000, expiresAt: NOW + 59_000, nonce: NONCE, clientIp: '10.30.0.42', ...over,
+  };
+  const { sig: _s, cert: _c, revocations: _r, ...forSig } = unsigned as typeof unsigned & { sig?: string; cert?: unknown; revocations?: unknown };
+  return { ...forSig, cert, revocations: over.revocations ?? revocations(), sig: over.sig ?? toHex(ed25519.sign(canonicalBeacon(forSig, cert.serial), key)) };
+}
+
+const opts = { expectedNonce: NONCE, nowMs: NOW, pinnedRoots: roots, expectedClientIp: '10.30.0.42' };
+const fails = (reason: BeaconFailure) => ({ ok: false, reason });
 
 describe('verifyBeacon', () => {
-  it('accepts an authentic, fresh beacon', () => {
-    expect(verifyBeacon(beacon(), opts).ok).toBe(true);
+  it('accepts the vector the mesh gateway signs (Afribit Wi-Fi tests/fixtures)', () => {
+    const rootKeyId = vector.beacon.cert.rootKeyId;
+    const result = verifyBeacon(vector.beacon, {
+      expectedNonce: vector.beacon.nonce, nowMs: vector.nowMs, pinnedRoots: { [rootKeyId]: vector.rootPublicKey },
+      expectedClientIp: vector.beacon.clientIp,
+    });
+    expect(result.ok).toBe(true);
   });
 
-  it('rejects a beacon signed by an unpinned key', () => {
-    expect(verifyBeacon(beacon({}, otherSecret), opts)).toEqual({ ok: false, reason: 'bad-signature' });
+  it('accepts an authentic, fresh beacon and returns the list to keep', () => {
+    const result = verifyBeacon(beacon(), opts);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.revocations.issuedAt).toBe(NOW - DAY);
+  });
+
+  it('rejects a gateway whose certificate comes from an unpinned root', () => {
+    const forged = certificate({ rootKeyId: 'root-0000000000000000' }, otherSecret);
+    expect(verifyBeacon(beacon({ cert: forged }), opts)).toEqual(fails('unknown-root'));
+    expect(verifyBeacon(beacon({ cert: certificate({}, otherSecret) }), opts)).toEqual(fails('bad-certificate'));
+  });
+
+  it('rejects a certificate for another node or mesh, or one that lasts too long', () => {
+    expect(verifyBeacon(beacon({ cert: certificate({ nodeId: 'KM-LAB-002' }) }), opts)).toEqual(fails('certificate-mismatch'));
+    expect(verifyBeacon(beacon({ cert: certificate({ meshId: 'other-mesh' }) }), opts)).toEqual(fails('certificate-mismatch'));
+    expect(verifyBeacon(beacon({ cert: certificate({ notAfter: NOW + 400 * DAY }) }), opts)).toEqual(fails('bad-certificate'));
+  });
+
+  it('rejects a beacon not signed by the certified key', () => {
+    expect(verifyBeacon(beacon({}, otherSecret), opts)).toEqual(fails('bad-signature'));
   });
 
   it('rejects tampering with any signed field', () => {
     const b = beacon();
-    expect(verifyBeacon({ ...b, clientIp: '10.30.0.43' }, opts)).toEqual({ ok: false, reason: 'bad-signature' });
-    expect(verifyBeacon({ ...b, expiresAt: b.expiresAt + 1 }, opts)).toEqual({ ok: false, reason: 'bad-signature' });
+    expect(verifyBeacon({ ...b, clientIp: '10.30.0.43' }, opts)).toEqual(fails('bad-signature'));
+    expect(verifyBeacon({ ...b, expiresAt: b.expiresAt + 1 }, opts)).toEqual(fails('bad-signature'));
+    expect(verifyBeacon({ ...b, cert: { ...b.cert, notAfter: b.cert.notAfter + 1 } }, opts)).toEqual(fails('bad-certificate'));
+    expect(verifyBeacon({ ...b, revocations: { ...b.revocations, serials: [] , issuedAt: NOW } }, opts)).toEqual(fails('bad-revocations'));
   });
 
   it('rejects replay (wrong nonce), expiry, future issue and overlong windows', () => {
-    expect(verifyBeacon(beacon({ nonce: 'other-nonce-abcdefghijklmnop' }), opts)).toEqual({ ok: false, reason: 'nonce-mismatch' });
-    expect(verifyBeacon(beacon({ issuedAt: NOW - 900_000, expiresAt: NOW - 400_000 }), opts)).toEqual({ ok: false, reason: 'expired' });
-    expect(verifyBeacon(beacon({ issuedAt: NOW + 400_000, expiresAt: NOW + 500_000 }), opts)).toEqual({ ok: false, reason: 'not-yet-valid' });
-    expect(verifyBeacon(beacon({ expiresAt: NOW + 3_600_000 }), opts)).toEqual({ ok: false, reason: 'window-too-long' });
+    expect(verifyBeacon(beacon({ nonce: 'other-nonce-abcdefghijklmnop' }), opts)).toEqual(fails('nonce-mismatch'));
+    expect(verifyBeacon(beacon({ issuedAt: NOW - 900_000, expiresAt: NOW - 400_000 }), opts)).toEqual(fails('expired'));
+    expect(verifyBeacon(beacon({ issuedAt: NOW + 400_000, expiresAt: NOW + 500_000 }), opts)).toEqual(fails('not-yet-valid'));
+    expect(verifyBeacon(beacon({ expiresAt: NOW + 3_600_000 }), opts)).toEqual(fails('window-too-long'));
   });
 
   it('rejects a beacon relayed from another client address', () => {
     // A fake access point can fetch a real gateway's beacon and pass it on. The gateway signed
     // the address it saw, so the relay shows up as a different clientIp.
-    expect(verifyBeacon(beacon(), { ...opts, expectedClientIp: '10.30.0.77' })).toEqual({ ok: false, reason: 'client-ip-mismatch' });
+    expect(verifyBeacon(beacon(), { ...opts, expectedClientIp: '10.30.0.77' })).toEqual(fails('client-ip-mismatch'));
   });
 
   it('fails closed when the phone does not know its own address', () => {
-    expect(verifyBeacon(beacon(), { ...opts, expectedClientIp: null })).toEqual({ ok: false, reason: 'client-ip-unknown' });
+    expect(verifyBeacon(beacon(), { ...opts, expectedClientIp: null })).toEqual(fails('client-ip-unknown'));
   });
 
-  it('checks the signature before the client address', () => {
-    expect(verifyBeacon(beacon({}, otherSecret), { ...opts, expectedClientIp: '10.30.0.77' })).toEqual({ ok: false, reason: 'bad-signature' });
+  it('checks the signatures before the client address', () => {
+    expect(verifyBeacon(beacon({}, otherSecret), { ...opts, expectedClientIp: '10.30.0.77' })).toEqual(fails('bad-signature'));
   });
 
-  it('rejects unknown key ids and malformed input', () => {
-    expect(verifyBeacon(beacon({ keyId: 'unknown-key' }), opts)).toEqual({ ok: false, reason: 'unknown-key' });
-    expect(verifyBeacon(beacon({ keyId: 'constructor' }), opts)).toEqual({ ok: false, reason: 'unknown-key' });
-    expect(verifyBeacon({ ...beacon(), extra: 1 }, opts)).toEqual({ ok: false, reason: 'malformed' });
-    expect(verifyBeacon('nope', opts)).toEqual({ ok: false, reason: 'malformed' });
-    expect(verifyBeacon({ ...beacon(), clientIp: '10.30.0.999' }, opts)).toEqual({ ok: false, reason: 'malformed' });
+  it('rejects a revoked gateway, from its own list or from a newer one the phone kept', () => {
+    expect(verifyBeacon(beacon({ revocations: revocations([SERIAL]) }), opts)).toEqual(fails('revoked'));
+    const kept = revocations([SERIAL], NOW - 1000);
+    // The gateway serves an older list that leaves itself out; the phone's newer list wins.
+    expect(verifyBeacon(beacon({ revocations: revocations([], NOW - 5 * DAY) }), { ...opts, knownRevocations: kept })).toEqual(fails('revoked'));
+  });
+
+  it('keeps whichever valid list is newer, and ignores a forged kept list', () => {
+    const older = revocations(['aaaaaaaaaaaaaaaa'], NOW - 5 * DAY);
+    const served = revocations(['bbbbbbbbbbbbbbbb'], NOW - DAY);
+    const ok = verifyBeacon(beacon({ revocations: served }), { ...opts, knownRevocations: older });
+    expect(ok.ok && ok.revocations).toEqual(served);
+    const newer = revocations(['cccccccccccccccc'], NOW);
+    const kept = verifyBeacon(beacon({ revocations: served }), { ...opts, knownRevocations: newer });
+    expect(kept.ok && kept.revocations).toEqual(newer);
+    const forged = revocations([SERIAL], NOW, otherSecret);
+    expect(verifyBeacon(beacon({ revocations: served }), { ...opts, knownRevocations: forged }).ok).toBe(true);
+  });
+
+  it('treats a certificate outside its period as our misconfiguration, after the beacon checks', () => {
+    expect(verifyBeacon(beacon({ cert: certificate({ notBefore: NOW - 90 * DAY, notAfter: NOW - DAY }) }), opts)).toEqual(fails('certificate-expired'));
+    expect(verifyBeacon(beacon({ cert: certificate({ notBefore: NOW + DAY, notAfter: NOW + 60 * DAY }) }), opts)).toEqual(fails('certificate-not-yet-valid'));
+  });
+
+  it('rejects malformed input, an inherited root id and the old beacon format', () => {
+    expect(verifyBeacon({ ...beacon(), extra: 1 }, opts)).toEqual(fails('malformed'));
+    expect(verifyBeacon('nope', opts)).toEqual(fails('malformed'));
+    expect(verifyBeacon({ ...beacon(), clientIp: '10.30.0.999' }, opts)).toEqual(fails('malformed'));
+    expect(verifyBeacon({ ...beacon(), v: 1 }, opts)).toEqual(fails('malformed'));
+    expect(verifyBeacon(beacon({ cert: certificate({ rootKeyId: 'constructor' }) }), opts)).toEqual(fails('unknown-root'));
+    const unsorted = { ...revocations(), serials: ['bbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaa'] };
+    expect(verifyBeacon({ ...beacon(), revocations: unsorted }, opts)).toEqual(fails('malformed'));
+  });
+});
+
+describe('parseRevocationList', () => {
+  it('accepts a signed shape and refuses duplicates, too many serials and extra keys', () => {
+    expect(parseRevocationList(revocations(['aaaaaaaaaaaaaaaa']))).not.toBeNull();
+    expect(parseRevocationList({ ...revocations(), serials: ['aaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaa'] })).toBeNull();
+    expect(parseRevocationList({ ...revocations(), serials: Array.from({ length: 257 }, (_, i) => i.toString(16).padStart(16, '0')) })).toBeNull();
+    expect(parseRevocationList({ ...revocations(), extra: true })).toBeNull();
   });
 });
 
 describe('beaconAlert', () => {
   it('treats a network that cannot prove it is Afribit Mesh as an impostor', () => {
-    for (const reason of ['malformed', 'unknown-key', 'bad-signature', 'nonce-mismatch', 'client-ip-mismatch'] as const) {
+    for (const reason of ['malformed', 'unknown-root', 'bad-certificate', 'certificate-mismatch', 'bad-signature', 'nonce-mismatch', 'client-ip-mismatch', 'bad-revocations', 'revoked'] as const) {
       expect(beaconAlert(reason)).toBe('impersonation');
     }
   });
@@ -83,8 +165,9 @@ describe('beaconAlert', () => {
   });
 
   it('does not accuse the network for an unknown own address or a misconfigured gateway', () => {
-    expect(beaconAlert('client-ip-unknown')).toBe('none');
-    expect(beaconAlert('window-too-long')).toBe('none');
+    for (const reason of ['client-ip-unknown', 'window-too-long', 'certificate-expired', 'certificate-not-yet-valid'] as const) {
+      expect(beaconAlert(reason)).toBe('none');
+    }
   });
 });
 

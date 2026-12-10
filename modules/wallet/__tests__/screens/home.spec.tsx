@@ -590,23 +590,15 @@ jest.mock("@app/graphql/generated", () => {
   }
 })
 
-jest.mock("@app/components/slide-up-handle", () => {
-  const React = jest.requireActual("react")
-  const { TouchableOpacity, Text } = jest.requireActual("react-native")
-
-  type Props = {
-    onAction: () => void
-    testID?: string
-  }
-
-  const MockSlideUpHandle = ({ onAction, testID = "slide-up-handle" }: Props) => (
-    <TouchableOpacity testID={testID} onPress={onAction}>
-      <Text>Slide up</Text>
-    </TouchableOpacity>
-  )
-
-  return { __esModule: true, default: MockSlideUpHandle }
-})
+let mockBuyBlocked: "no_service" | "loading" | "no_address" | null = "no_service"
+jest.mock("@app/hooks/use-buy-bitcoin", () => ({
+  useBuyBitcoin: () => ({
+    blocked: mockBuyBlocked,
+    state: jest.requireActual("@app/utils/buy-order").initialBuyState,
+    quote: jest.fn(),
+    refresh: jest.fn(),
+  }),
+}))
 
 const mockNavigate = jest.fn()
 jest.mock("@react-navigation/native", () => {
@@ -1072,7 +1064,7 @@ describe("HomeScreen", () => {
     )
     await flushEffects()
 
-    expect(getByTestId("slide-up-handle")).toBeTruthy()
+    expect(getByTestId("recent-transactions")).toBeTruthy()
   })
 
   it("renders when the authed response is temporarily missing defaultAccount", async () => {
@@ -1093,7 +1085,7 @@ describe("HomeScreen", () => {
     )
     await flushEffects()
 
-    expect(getByTestId("slide-up-handle")).toBeTruthy()
+    expect(getByTestId("recent-transactions")).toBeTruthy()
   })
 
   it("excludes the bottom safe-area edge the tab bar already reserves", async () => {
@@ -1657,7 +1649,7 @@ describe("HomeScreen", () => {
     mockActiveWalletOverride = null
   })
 
-  it("Slide-up handle triggers navigation to transaction history", async () => {
+  it("Activity See all opens transaction history", async () => {
     mockNavigate.mockClear()
 
     const { getByTestId } = render(
@@ -1666,7 +1658,7 @@ describe("HomeScreen", () => {
       </ContextForScreen>,
     )
 
-    fireEvent.press(getByTestId("slide-up-handle"))
+    fireEvent.press(getByTestId("recent-transactions"))
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("transactionHistory"))
 
@@ -1704,7 +1696,7 @@ describe("HomeScreen", () => {
 
     await flushEffects()
 
-    expect(getByTestId("slide-up-handle")).toBeTruthy()
+    expect(getByTestId("recent-transactions")).toBeTruthy()
 
     mockActiveWalletOverride = null
   })
@@ -3380,23 +3372,6 @@ describe("HomeScreen layout under font scaling (blink-wip#931)", () => {
     })
   })
 
-  it("pads the scroll content so the last bulletin clears the slide-up handle", async () => {
-    const { getByTestId } = render(
-      <ContextForScreen>
-        <HomeScreen />
-      </ContextForScreen>,
-    )
-
-    await flushEffects()
-
-    const contentStyle = StyleSheet.flatten(
-      getByTestId("home-screen").props.contentContainerStyle,
-    )
-    // The SlideUpHandle overlays the bottom 97pt (82pt touch area + 15pt offset);
-    // content must clear it so the last bulletin is readable at max scroll.
-    expect(contentStyle.paddingBottom).toBeGreaterThanOrEqual(97)
-  })
-
   it("lets the header area grow with content instead of clipping at a fixed height", async () => {
     const { getByTestId } = render(
       <ContextForScreen>
@@ -3409,56 +3384,17 @@ describe("HomeScreen layout under font scaling (blink-wip#931)", () => {
     const headerStyle = StyleSheet.flatten(getByTestId("home-header").props.style)
     expect(headerStyle.height).toBeUndefined()
     expect(headerStyle.maxHeight).toBeUndefined()
-    expect(headerStyle.minHeight).toBeGreaterThanOrEqual(40)
   })
 
-  it("sizes the header row to its content so it cannot collapse under the min height", async () => {
-    const { getByTestId } = render(
+  it("gives the account or settings button a 48dp touch target", async () => {
+    const { queryByTestId, getByTestId } = render(
       <ContextForScreen>
         <HomeScreen />
       </ContextForScreen>,
     )
-
     await flushEffects()
-
-    // flex: 1 gives the row a zero flex-basis, so its content would stop
-    // contributing to the auto-height parent and clip again at minHeight.
-    const rowStyle = StyleSheet.flatten(getByTestId("home-header-row").props.style)
-    expect(rowStyle.flex).toBeUndefined()
-  })
-
-  /** The header row has no room under its button, so its touch box grows up and
-   *  sideways only (48×41dp), into the row's margins, never by a negative margin.
-   *  (The price-history button went with W1.) */
-  it("gives the menu button a 48×41dp box with no negative margin", async () => {
-    const { getByTestId } = render(
-      <ContextForScreen>
-        <HomeScreen />
-      </ContextForScreen>,
-    )
-
-    await flushEffects()
-
-    const row = StyleSheet.flatten(getByTestId("home-header-row").props.style)
-    expect(row).toMatchObject({ marginHorizontal: 13, marginTop: 0 })
-    for (const testID of ["home-settings-button"]) {
-      const style = StyleSheet.flatten(getByTestId(testID).props.style)
-      expect(style).toMatchObject({
-        width: 48,
-        height: 41,
-        paddingTop: 7,
-        paddingBottom: 0,
-      })
-      const margins = [
-        style.marginTop,
-        style.marginRight,
-        style.marginBottom,
-        style.marginLeft,
-      ]
-      expect(
-        margins.filter((margin) => typeof margin === "number" && margin < 0),
-      ).toEqual([])
-    }
+    const headerControl = queryByTestId("home-account-button") ?? getByTestId("home-settings-button")
+    expect(StyleSheet.flatten(headerControl.props.style)).toMatchObject({ width: 48, height: 48 })
   })
 
   it("keeps the settings menu button wired in the header", async () => {
@@ -3475,19 +3411,43 @@ describe("HomeScreen layout under font scaling (blink-wip#931)", () => {
     expect(mockNavigate).toHaveBeenCalledWith("settings")
   })
 
-  it("caps username font scaling so the header controls stay reachable", async () => {
-    const { getByTestId } = render(
-      <ContextForScreen>
-        <HomeScreen />
-      </ContextForScreen>,
-    )
+  it("only shows Buy when the hook reports a service", async () => {
+    try {
+      const { queryByTestId, rerender, getByTestId, getByText } = render(
+        <ContextForScreen><HomeScreen /></ContextForScreen>,
+      )
+      await flushEffects()
+      expect(queryByTestId("pay-buy")).toBeNull()
+      mockBuyBlocked = "no_address"
+      rerender(<ContextForScreen><HomeScreen /></ContextForScreen>)
+      fireEvent.press(getByTestId("pay-buy"))
+      expect(getByText("Set up Lightning address")).toBeTruthy()
+    } finally {
+      mockBuyBlocked = "no_service"
+    }
+  })
 
-    await flushEffects()
-
-    await waitFor(() => expect(getByTestId("home-username")).toBeTruthy())
-    expect(getByTestId("home-username").props.maxFontSizeMultiplier).toBeLessThanOrEqual(
-      1.5,
-    )
+  it("opens the Send choices and routes Bitcoin to the existing destination screen", async () => {
+    mockActiveWalletOverride = {
+      wallets: [],
+      status: "available",
+      accountType: "self-custodial",
+      isReady: true,
+      isSelfCustodial: true,
+      needsBackendAuth: false,
+    }
+    try {
+      const { getByTestId, getByText } = render(
+        <ContextForScreen><HomeScreen /></ContextForScreen>,
+      )
+      await flushEffects()
+      fireEvent.press(getByTestId("send"))
+      expect(getByText("To M-Pesa · Coming soon")).toBeTruthy()
+      fireEvent.press(getByText("To a bitcoin wallet"))
+      expect(mockNavigate).toHaveBeenCalledWith("sendBitcoinDestination")
+    } finally {
+      mockActiveWalletOverride = null
+    }
   })
 })
 
@@ -3830,14 +3790,15 @@ describe("HomeScreen wallet header label", () => {
       },
     ]
 
-    const { getByTestId, queryByText } = render(
+    const { getByTestId, queryByTestId, queryByText } = render(
       <ContextForScreen>
         <HomeScreen />
       </ContextForScreen>,
     )
     await flushEffects()
 
-    expect(getByTestId("home-username").props.children).toBe("My wallet")
+    const accountButton = queryByTestId("home-account-button") ?? getByTestId("home-settings-button")
+    expect(accountButton.props.accessibilityLabel).toContain("My wallet")
     expect(queryByText("Blink User")).toBeNull()
   })
 })

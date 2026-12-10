@@ -20,7 +20,7 @@ export default function Nickname() {
 
   const next = async () => {
     await updateSetup({ nickname: clean });
-    router.push('/onboarding/mesh');
+    router.push('/onboarding/character');
   };
 
   return (
