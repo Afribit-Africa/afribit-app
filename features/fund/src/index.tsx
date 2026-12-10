@@ -2,7 +2,7 @@ import { Button, Card, Screen, Text, color, radius, space, touchTarget, type as 
 import type { FeatureProps } from '@afribit/feature-sdk';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput } from 'react-native';
-import { createFundApi, FundError, fundView, openRepayment, repaymentStatus, type Grant, type Home, type Vote } from './api';
+import { createFundApi, FundError, fundView, linkCode, openRepayment, repaymentStatus, type Grant, type Home, type Vote } from './api';
 import { copy } from './copy';
 
 type View = 'boot' | 'consent' | 'account' | 'link' | 'home' | 'grant' | 'vote' | 'repay';
@@ -150,6 +150,12 @@ export default function Fund({ ctx }: FeatureProps) {
     await showInvoice(clan, invoice.request_id);
   }
 
+  async function linkPasskey() {
+    if (!(await api().importPasskey())) return;
+    await refresh();
+    setNotice('welcomeBack');
+  }
+
   async function signOut() {
     await api().signOut();
     await latest.current.storage.removeItem('identity-consent');
@@ -160,7 +166,7 @@ export default function Fund({ ctx }: FeatureProps) {
   }
 
   const errors: Partial<Record<string, Message>> = {
-    link_conflict: 'linkConflict', passkey_unavailable: 'passkeyUnavailable', link_invalid: 'invalidCode',
+    link_conflict: 'linkConflict', passkey_unavailable: 'passkeyUnavailable', link_invalid: 'invalidCode', link_expired: 'codeExpired',
     invalidAmount: 'invalidAmount', invalidPurpose: 'invalidPurpose',
   };
   const view = fundView(online, busy, home, error);
@@ -191,26 +197,28 @@ export default function Fund({ ctx }: FeatureProps) {
         <Button label={t('continue')} disabled={!online} busy={busy} onPress={() => void act(accept)} />
       </>}
       {page === 'account' && <>
-        <Text variant="screen">{t('consent')}</Text>
-        <Button label={t('existing')} onPress={() => { setError(null); setPage('link'); }} />
-        <Button label={t('newAccount')} kind="secondary" disabled={!online} busy={busy} onPress={() => void act(createAccount)} />
+        <Text variant="screen">{t('existing')}</Text>
+        <Text>{t('existingBody')}</Text>
+        <Button label={t('haveCode')} onPress={() => { setError(null); setPage('link'); }} />
+        <Button label={t('passkey')} kind="secondary" disabled={!online} busy={busy} onPress={() => void act(linkPasskey)} />
+        <Text tone="muted">{t('passkeyNext')}</Text>
+        <Button label={t('newAccount')} kind="quiet" disabled={!online || busy} onPress={() => void act(createAccount)} />
       </>}
       {page === 'link' && <>
         {back}
-        <Text variant="screen">{t('existing')}</Text>
-        <Text>{t('existingBody')}</Text>
-        <Button label={t('passkey')} disabled={!online} busy={busy} onPress={() => void act(async () => {
-          if (await api().importPasskey()) await refresh();
-        })} />
-        <Button label={t('websiteCode')} kind="secondary" disabled={!online || busy} onPress={() => void act(() => openWebsite(true))} />
-        {input('linkCode', code, setCode, 10)}
-        <Button label={t('useCode')} kind="secondary" disabled={!online || busy || !/^[a-f0-9]{10}$/i.test(code)}
+        <Text variant="screen">{t('haveCode')}</Text>
+        <Text>{t('haveCodeBody')}</Text>
+        {input('linkCode', code, setCode, 13)}
+        <Text variant="supporting" tone="muted">{t('codeHint')}</Text>
+        <Button label={t('useCode')} disabled={!online || busy || !linkCode(code)}
           onPress={() => void act(async () => {
-            await api().signIn({ code });
+            await api().signIn({ code: linkCode(code) ?? '' });
             setCode('');
             await refresh();
+            setNotice('welcomeBack');
           })} />
         <Text tone="muted">{t('steward')}</Text>
+        <Button label={t('websiteCode')} kind="quiet" disabled={!online || busy} onPress={() => void act(() => openWebsite(true))} />
         <Button label={t('accountName')} kind="quiet" disabled={busy} onPress={() => void act(async () => {
           const profile = await latest.current.request({ kind: 'profile.read' });
           if (profile.status !== 'profile' || !profile.profile.npub) throw new FundError('identity_unavailable');

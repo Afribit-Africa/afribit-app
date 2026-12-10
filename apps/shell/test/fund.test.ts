@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FeatureContext, ScopedStorage } from '@afribit/feature-sdk';
 import { createBroker, createRegistry } from '@afribit/kernel';
 import { FEATURE_MANIFESTS, RELEASE_POLICY } from '../src/release-policy';
-import { createFundApi, fundView, openRepayment } from '../../../features/fund/src/api';
+import { createFundApi, fundView, linkCode, openRepayment } from '../../../features/fund/src/api';
 
 function store(): ScopedStorage {
   const values = new Map<string, string>();
@@ -51,6 +51,20 @@ describe('Fund', () => {
     await expect(openRepayment({ request }, { status: 'settled', bolt11: null })).resolves.toBe('paid');
     expect(request).toHaveBeenCalledTimes(5);
     expect(request).toHaveBeenCalledWith({ kind: 'wallet.preparePayment', purpose: 'manual', paymentRequest: invoice.bolt11 });
+  });
+
+  it('reads printed, spaced or pasted Fund codes and rejects anything else', () => {
+    expect(linkCode('ab3f9-c21d7')).toBe('ab3f9c21d7');
+    expect(linkCode(' AB3F9 C21D7 ')).toBe('ab3f9c21d7');
+    expect(linkCode('ab3f9c21d7')).toBe('ab3f9c21d7');
+    expect(linkCode('ab3f9-c21d')).toBeNull();
+    expect(linkCode('ab3f9-c21dz')).toBeNull();
+    expect(linkCode('ab3f9-c21d7-0')).toBeNull();
+  });
+
+  it('opens Fund first on Home', () => {
+    const { features } = createRegistry(FEATURE_MANIFESTS, RELEASE_POLICY);
+    expect(features.filter((feature) => feature.enabled)[0]?.manifest.id).toBe('fund');
   });
 
   it('distinguishes loading, empty, offline and errors', () => {

@@ -30,13 +30,13 @@ const en = {
 }
 const sw: typeof en = {
   choose: "Unatuma wapi?",
-  back: "Rudi",
-  next: "Endelea",
-  amount: "Kiasi (KES)",
-  amountTitle: "Weka kiasi",
-  destination: "Mahali pa kutuma",
-  hold: "Kutuma kwa M-Pesa kunakuja hivi karibuni. Maelezo yako yatabaki hapa ukiwa kwenye Pochi.",
-  invalidAmount: "Weka kiasi cha shilingi za Kenya bila desimali.",
+  back: "Back",
+  next: "Continue",
+  amount: "Doo (KES)",
+  amountTitle: "Weka doo",
+  destination: "Unatuma wapi",
+  hold: "Kutuma kwa M-Pesa inakuja soon. Details zako zitabaki hapa ukiwa kwa Wallet.",
+  invalidAmount: "Weka doo kwa shillings kamili.",
   kinds: {
     phone: "Nambari ya simu",
     till: "Till",

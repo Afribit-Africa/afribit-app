@@ -91,10 +91,10 @@ describe('identity-bound encrypted runtime', () => {
     f.push([{ ...room, messages: [{ id: '$new', roomId: room.id, senderId: '@amina:mesh.test', text: 'private secret', timestamp: Date.now(), own: false, status: 'sent' }] }]);
     expect(f.host.notify).toHaveBeenCalledWith({ title: 'Afribit Chat', body: 'You have a new message.' });
   });
-  it('notifies in Kiswahili when the runtime is created with the Kiswahili strings', async () => {
+  it('notifies in Sheng when the runtime is created with the Sheng strings', async () => {
     const f = fixture(); const app = createChatRuntime(f.ctx, f.host, f.matrix, swahili); await app.start();
     f.push([{ ...room, messages: [{ id: '$new', roomId: room.id, senderId: '@amina:mesh.test', text: 'private secret', timestamp: Date.now(), own: false, status: 'sent' }] }]);
-    expect(f.host.notify).toHaveBeenCalledWith({ title: 'Afribit Chat', body: 'Una ujumbe mpya.' });
+    expect(f.host.notify).toHaveBeenCalledWith({ title: 'Afribit Chat', body: 'Uko na message mpya.' });
   });
   it('revokes through the shell and wipes even when revocation is unavailable', async () => {
     const f = fixture(); const app = createChatRuntime(f.ctx, f.host, f.matrix); await app.start();

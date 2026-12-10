@@ -83,6 +83,12 @@ export function createFundApi(ctx: Context, transport: typeof fetch = fetch) {
   };
 }
 
+/** A typed or pasted Fund code, as the API expects it: ten hex digits; spaces and dashes are ignored. */
+export function linkCode(typed: string): string | null {
+  const code = typed.replace(/[\s-]/g, '').toLowerCase();
+  return /^[a-f0-9]{10}$/.test(code) ? code : null;
+}
+
 export function fundView(online: boolean, busy: boolean, home: Home | null, error: string | null) {
   if (!online || error === 'offline') return 'offline';
   if (busy && !home) return 'loading';

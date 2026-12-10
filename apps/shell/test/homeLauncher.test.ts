@@ -17,7 +17,7 @@ describe('Rift Light Home', () => {
     expect(homeLauncherApps(disabled, available, 'en').map((app) => app.id)).not.toContain('chat');
   });
 
-  it.each([['en', 'Needs internet'], ['sw', 'Inahitaji intaneti']] as const)(
+  it.each([['en', 'Needs internet'], ['sw', 'Inahitaji net']] as const)(
     'carries the unavailable reason in %s and leaves other apps usable',
     (locale, reason) => {
       const offline = (id: string): AvailabilityResult => id === 'ai'

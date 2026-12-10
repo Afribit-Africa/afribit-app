@@ -68,7 +68,7 @@ const config: ExpoConfig = {
   name: `Afribit${nameSuffix}`,
   slug: 'afribit-os',
   owner: 'afribit-africa',
-  version: '1.0.0',
+  version: '1.1.0',
   // `afribit` keeps the shell's own links working; the payment schemes let other apps open a
   // payment link in the built-in Wallet (Android intent filters, iPhone URL types). Listed here,
   // not imported: Expo loads this file on its own and cannot load the app's TypeScript sources.
@@ -80,7 +80,7 @@ const config: ExpoConfig = {
   backgroundColor: '#F7F8F7',
   android: {
     package: `africa.afribit.os${suffix}`,
-    versionCode: 10000,
+    versionCode: 10100,
     adaptiveIcon: { foregroundImage: './assets/images/adaptive-foreground.png', backgroundColor: '#FFFFFF' },
     // Keys, identities and per-app data must not leave the phone through Android auto-backup.
     allowBackup: false,

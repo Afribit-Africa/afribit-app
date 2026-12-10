@@ -19,7 +19,8 @@ import fund from '@afribit/feature-fund/manifest.json';
 export const DIAGNOSTICS_BUILD = process.env.EXPO_PUBLIC_DIAGNOSTICS === '1';
 
 /** Display order on Home. Wallet and Chat are the foundation apps. */
-export const FEATURE_MANIFESTS: readonly unknown[] = [wallet, chat, tasks, fund, ai, diagnostics];
+// Fund leads Home: it is the first service most members come to Afribit for (1.1.0).
+export const FEATURE_MANIFESTS: readonly unknown[] = [fund, wallet, chat, tasks, ai, diagnostics];
 
 export const RELEASE_POLICY: ReleasePolicy = {
   // Wallet is built into the app (S-17, W1): first-party class A code in the shell's process

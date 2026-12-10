@@ -218,10 +218,10 @@ const COPY: readonly UnknownRegionCopy[] = [
   },
   {
     locale: "sw",
-    walletLabel: "haikuwezekana kukagua upatikanaji, vuta chini ili kujaribu tena",
-    modalTitle: "Haikuwezekana kukagua upatikanaji wa salio la dola",
+    walletLabel: "imeshindwa kucheki kama iko, vuta chini ujaribu tena",
+    modalTitle: "Imeshindwa kucheki kama Dollar Balance iko",
     modalBody:
-      "Hatukuweza kukagua kama salio la dola linapatikana kwako. Vuta chini kwenye skrini ya mwanzo ili kujaribu tena.",
+      "Hatukuweza cheki kama Dollar Balance iko kwako. Vuta chini kwa home screen ujaribu tena.",
   },
   {
     locale: "th",

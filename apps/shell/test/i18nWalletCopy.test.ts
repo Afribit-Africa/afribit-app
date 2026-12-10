@@ -14,14 +14,14 @@ function stringValues(table: Record<string, unknown>): string[] {
 describe('onboarding wallet copy', () => {
   it('describes the Wallet as built into Afribit in both languages', () => {
     expect(strings.en.walletBody).toContain('built into Afribit');
-    expect(strings.sw.walletBody).toContain('imejengwa ndani ya Afribit');
+    expect(strings.sw.walletBody).toContain('Wallet iko ndani ya Afribit');
   });
 
   it("gives the Wallet its own keys and its own PIN, kept apart from the other apps", () => {
     expect(strings.en.walletBody).toContain('its own keys and its own PIN');
     expect(strings.en.walletBody).toContain('kept apart from your other apps');
-    expect(strings.sw.walletBody).toContain('funguo zake na PIN yake');
-    expect(strings.sw.walletBody).toContain('mbali na programu zako nyingine');
+    expect(strings.sw.walletBody).toContain('keys zake na PIN yake');
+    expect(strings.sw.walletBody).toContain('mbali na apps zingine');
   });
 
   it('keeps the substance of the existing points in both languages', () => {
@@ -30,8 +30,8 @@ describe('onboarding wallet copy', () => {
       'Every payment is confirmed in Wallet, never in another app',
     ]);
     expect(strings.sw.walletPoints).toEqual([
-      'Funguo zako hazitoki kwenye Pochi',
-      'Kila malipo yanathibitishwa kwenye Pochi, si kwenye programu nyingine',
+      'Keys zako hazitoki kwa Wallet',
+      'Kila payment inaconfirmiwa kwa Wallet, si kwa app ingine',
     ]);
   });
 

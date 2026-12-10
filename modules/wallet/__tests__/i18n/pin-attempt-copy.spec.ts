@@ -57,17 +57,17 @@ const translationFiles = fs
   .sort()
 
 describe("the PIN keypad's attempt copy", () => {
-  describe("Swahili, where the negation was lost", () => {
+  describe("Sheng (the sw locale), where an earlier Kiswahili draft lost the negation", () => {
     beforeAll(() => loadLocale("sw"))
 
     it("tells a rejected entry it was not correct, in both counts", () => {
       const LL = i18nObject("sw")
 
       expect(LL.PinScreen.attemptsRemaining({ attemptsRemaining: 2 })).toBe(
-        "Pini si sahihi. Majaribio 2 yamesalia.",
+        "PIN si sawa. Imebaki majaribio 2.",
       )
       expect(LL.PinScreen.oneAttemptRemaining()).toBe(
-        "Pini si sahihi. Jaribio 1 limesalia.",
+        "PIN si sawa. Imebaki jaribio 1.",
       )
     })
 
@@ -75,11 +75,11 @@ describe("the PIN keypad's attempt copy", () => {
       const LL = i18nObject("sw")
 
       expect(LL.PinScreen.attemptsLeft({ attemptsRemaining: 2 })).toBe(
-        "Majaribio 2 yamesalia.",
+        "Imebaki majaribio 2.",
       )
-      expect(LL.PinScreen.oneAttemptLeft()).toBe("Jaribio 1 limesalia.")
-      expect(LL.PinScreen.attemptsLeft({ attemptsRemaining: 2 })).not.toContain("sahihi")
-      expect(LL.PinScreen.oneAttemptLeft()).not.toContain("sahihi")
+      expect(LL.PinScreen.oneAttemptLeft()).toBe("Imebaki jaribio 1.")
+      expect(LL.PinScreen.attemptsLeft({ attemptsRemaining: 2 })).not.toContain("si sawa")
+      expect(LL.PinScreen.oneAttemptLeft()).not.toContain("si sawa")
     })
   })
 

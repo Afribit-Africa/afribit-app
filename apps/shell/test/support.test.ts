@@ -26,7 +26,7 @@ describe('support report body', () => {
     );
   });
 
-  it('localises the prompt for Kiswahili', () => {
+  it('localises the prompt for Sheng', () => {
     expect(supportReportBody({ ...report, locale: 'sw', connectivity: 'Intaneti ipo', meshTrust: 'Hauko kwenye Afribit Mesh' })).toBe(
       [
         'App version: 1.4.2',
@@ -36,7 +36,7 @@ describe('support report body', () => {
         'Connectivity: Intaneti ipo',
         'Mesh trust: Hauko kwenye Afribit Mesh',
         '',
-        'Eleza kilichotokea:',
+        'Eleza nini ilitokea:',
       ].join('\n'),
     );
   });

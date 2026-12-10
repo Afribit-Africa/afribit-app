@@ -7,7 +7,7 @@ import { StepDots } from '../../shell/StepDots';
 
 const LOCALES: { id: Locale; detail: string }[] = [
   { id: 'en', detail: 'English' },
-  { id: 'sw', detail: 'Swahili' },
+  { id: 'sw', detail: 'Kenya' },
 ];
 
 export default function Language() {

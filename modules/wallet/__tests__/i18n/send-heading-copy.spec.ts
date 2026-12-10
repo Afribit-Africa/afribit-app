@@ -46,7 +46,7 @@ const SENT_HEADING: Record<Locales, string> = {
   ro: "Ați trimis",
   sk: "Odoslali ste",
   sr: "Послали сте",
-  sw: "Ulituma",
+  sw: "Umetuma",
   th: "คุณได้ส่ง",
   tr: "Gönderdiniz",
   vi: "Bạn đã gửi",

@@ -1,28 +1,14 @@
 import { Icon, MeshMark, Text, color, riftLight, riftLightLayout, space, type IconName } from '@afribit/design';
-import { Redirect, Tabs, router } from 'expo-router';
-import { useEffect } from 'react';
+import { Redirect, Tabs } from 'expo-router';
 import { StyleSheet, useWindowDimensions, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { strings } from '../../i18n';
-import { pendingRoute } from '../../shell/pendingRoute';
 import { useShell } from '../../shell/ShellProvider';
 
 export default function TabsLayout() {
   const { setup } = useShell();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
-  // A route kept while onboarding ran (a link, or the Wallet step's "Set up") opens on top of
-  // Home once Home is up, so Back from it goes Home. Completing setup turns the onboarding
-  // screen into a redirect to Home; a push made before that redirect lands is lost, so the push
-  // waits for Home and then for the next turn, after the navigator has settled.
-  useEffect(() => {
-    if (!setup.completed) return;
-    const timer = setTimeout(() => {
-      const route = pendingRoute.take();
-      if (route) router.push(route);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [setup.completed]);
   // The root layout already redirects every non-onboarding screen before setup; this keeps the
   // tabs safe on their own, e.g. if they are ever reached without the root gate.
   if (!setup.completed) return <Redirect href="/onboarding" />;

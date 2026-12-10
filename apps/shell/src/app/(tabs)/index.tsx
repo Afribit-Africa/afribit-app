@@ -12,6 +12,7 @@ import { homeLauncherApps } from '../../shell/homeLauncher';
 import { MeshAlertCard } from '../../shell/MeshAlertCard';
 import { MeshDnsCard } from '../../shell/MeshDnsCard';
 import { openFeature } from '../../shell/openFeature';
+import { pendingRoute } from '../../shell/pendingRoute';
 import { useAvatarVisibility } from '../../shell/useAvatarVisibility';
 import { useShell } from '../../shell/ShellProvider';
 
@@ -58,6 +59,16 @@ export default function Home() {
   const { width, fontScale } = useWindowDimensions();
   const t = strings[setup.locale];
   const apps = homeLauncherApps(registry.features, availabilityOf, setup.locale);
+  // A route kept while onboarding ran (a link, or "Create my wallet") opens on top of Home, so Back
+  // from it returns here. It is taken only once Home is focused, on the next turn: a push made while
+  // the onboarding redirect is still landing is dropped, and the kept route with it (#190).
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(() => {
+      const route = pendingRoute.take();
+      if (route) router.push(route);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []));
   const measure = (width - 2 * sidePadding) / fontScale;
   const tileWidth = measure >= riftLightLayout.fourColumnMeasure ? styles.fourColumns
     : measure >= riftLightLayout.threeColumnMeasure ? styles.threeColumns : styles.twoColumns;
